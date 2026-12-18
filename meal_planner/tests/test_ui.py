@@ -10,7 +10,7 @@ import re
 import socket
 import threading
 import time
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -147,11 +147,51 @@ def test_slow_import_is_not_cut_off(open_page, monkeypatch):
     expect(pg.locator(".tile", has_text="Unsortiert")).to_contain_text("1 Rezept")
 
 
+def test_latest_tab_wins_when_renders_overlap(open_page, base_url):
+    """A slow collections render must not overwrite the tab tapped in the meantime."""
+    pg = open_page()
+    expect(pg.locator("h2")).to_have_text("Sammlungen")
+    pg.route("**/api/recipes", lambda route: (pg.wait_for_timeout(1500), route.continue_()))
+    pg.click("nav >> text=Sammlungen")  # slow render
+    pg.click("nav >> text=Planer")      # fast render
+    pg.wait_for_timeout(2500)
+    expect(pg.locator("h2")).to_have_text("Planer")
+
+
+def test_app_starts_on_collections(open_page):
+    pg = open_page()
+    expect(pg.locator("nav button")).to_have_text(["Sammlungen", "Planer", "Einkaufsliste"])
+    expect(pg.locator("nav .on")).to_have_text("Sammlungen")
+    expect(pg.locator("h2")).to_have_text("Sammlungen")
+
+
+def test_plan_recipe_from_collection(open_page, client):
+    seed_recipe(client, title="Linsensuppe", servings=4)
+    tomorrow = date.today() + timedelta(days=1)
+    pg = open_page()
+    pg.locator(".tile", has_text="Alle Rezepte").click()
+    pg.locator(".card", has_text="Linsensuppe").click()
+    pg.click("dialog >> text=Einplanen")
+    expect(pg.locator("#pd option").first).to_contain_text("Heute, ")
+    expect(pg.locator("#ps")).to_have_value("4")
+    pg.select_option("#pd", tomorrow.isoformat())
+    pg.fill("#ps", "2")
+    pg.click("dialog button >> text=Einplanen")
+    expect(pg.locator("dialog p")).to_contain_text("Eingeplant für")
+    assert [(p["day"], p["servings"]) for p in client.get(f"/api/plan?start={tomorrow.isoformat()}").json()] \
+        == [(tomorrow.isoformat(), 2)]
+
+    pg.click("dialog >> text=Zum Planer")
+    expect(pg.locator("nav .on")).to_have_text("Planer")
+    expect(pg.locator(".card", has_text="Linsensuppe")).to_contain_text("2 Portionen")
+
+
 # --- Planner and shopping list -----------------------------------------------------------
 
 def test_plan_cart_toggle_and_shopping_list(open_page, client):
     seed_recipe(client)
     pg = open_page()
+    pg.click("nav >> text=Planer")
     pg.locator("button.add", has_text="+").first.click()
     pg.click("dialog >> text=Speichern")
     expect(pg.locator(".cart.on")).to_have_count(0)
@@ -177,6 +217,7 @@ def test_week_button_adds_planned_meals(open_page, client):
     rid = seed_recipe(client)
     client.post("/api/plan", json={"day": date.today().isoformat(), "recipe_id": rid})
     pg = open_page()
+    pg.click("nav >> text=Planer")
     pg.click("text=Woche auf die Einkaufsliste")
     expect(pg.locator("nav .on")).to_have_text("Einkaufsliste")
     expect(pg.locator("details summary")).to_have_text("Für 1 Rezept")
@@ -227,8 +268,7 @@ def test_collections_grid_search_rename_delete(open_page, client):
     for title, coll, ing in [("Linsensuppe", "Mittag", "Rote Linsen"), ("Caesar Salad", "Mittag", "Hähnchen"),
                              ("Flammkuchen", "Abends", "Speck"), ("Shakshuka", "", "Eier")]:
         seed_recipe(client, title, coll, [{"name": ing, "amount": 1, "unit": "Stk."}])
-    pg = open_page()
-    pg.click("nav >> text=Sammlungen")
+    pg = open_page()  # starts on the collections
     expect(pg.locator(".tile b")).to_have_text(["Alle Rezepte", "Unsortiert", "Mittag", "Abends"])
     expect(pg.locator(".tile", has_text="Mittag")).to_contain_text("2 Rezepte")
 
