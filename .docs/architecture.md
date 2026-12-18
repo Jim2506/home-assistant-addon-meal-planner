@@ -32,14 +32,15 @@ One container, one process. The add-on is reachable only through HA ingress (no 
 
 | Table | Columns | Notes |
 |---|---|---|
-| `recipes` | `id, title, servings, collection, source_url, thumbnail, ingredients, steps, rating, servings_guessed` | `ingredients`/`steps` are JSON text. `servings_guessed=1`: the import found no servings and assumed 2; cleared by saving in the editor. `collection` is the canonical collection name. `thumbnail` is a relative path `thumbs/<id>.jpg` or NULL. Unknown servings default to 2. `rating` 1–5 or NULL ([0017](decisions/0017-recipe-rating.md)). |
+| `recipes` | `id, title, servings, collection, source_url, thumbnail, ingredients, steps, rating, servings_guessed, tags` | `ingredients`/`steps` are JSON text. `servings_guessed=1`: the import found no servings and assumed 2; cleared by saving in the editor. `collection` is the canonical collection name. `thumbnail` is a relative path `thumbs/<id>.jpg` or NULL. Unknown servings default to 2. `rating` 1–5 or NULL ([0017](decisions/0017-recipe-rating.md)). `tags`: JSON list of names or NULL (= none). |
 | `collections` | `id, name` | Registry of collection names, `UNIQUE COLLATE NOCASE`; "Unsortiert" always exists ([0011](decisions/0011-collections.md)). |
-| `plan` | `id, day, recipe_id, servings` | `day` is ISO `YYYY-MM-DD`. Deleted with its recipe. |
-| `shopping_recipes` | `id, plan_id, recipe_id, servings` | Recipes on the shopping list. `plan_id` UNIQUE, NULL when added from the collections. Deleted with its plan entry or recipe. |
+| `plan` | `id, day, recipe_id, servings, leftover_of` | `day` is ISO `YYYY-MM-DD`. Deleted with its recipe. `leftover_of`: id of the cook day whose leftovers this entry eats (meal prep, [0028](decisions/0028-multi-day-planning.md)); such entries aren't shopped for. |
+| `shopping_recipes` | `id, plan_id, recipe_id, servings, excluded` | Recipes on the shopping list. `plan_id` UNIQUE, NULL when added from the collections. Deleted with its plan entry or recipe. `excluded`: JSON list of casefolded ingredient names left off for this entry ([0027](decisions/0027-check-dialog-pantry.md)). |
 | `shopping` | `id, name, amount, unit, category, note, checked, manual, cleared` | `manual=1`: added by hand, never touched by rebuilds. `manual=0`: derived from `shopping_recipes`. `cleared=1`: derived item hidden via "clear checked". `note`: the recipes' ingredient notes, distinct, comma-separated (shows variants like "light"). |
+| `pantry` | `key, name` | Pantry staples ("habe ich immer da"), `key` = casefolded name; left off by default when a recipe goes on the list ([0027](decisions/0027-check-dialog-pantry.md)). |
 | `todo_sync` | `name, checked` | HA to-do sync: state per lowercased item name as of the last sync, for the three-way merge ([0022](decisions/0022-todo-sync.md)). |
 
-Ingredient JSON (from the LLM tool schema): `{name, amount|null, unit|null, note|null, category}`. Units are limited to `g kg ml l EL TL Stk. Prise Bund Dose Packung`; categories to `importer.CATEGORIES`.
+Ingredient JSON (from the LLM tool schema): `{name, amount|null, unit|null, note|null, prep|null, category}`. `note` is a variant that matters when buying ("light", "Bio") and goes on the shopping list; `prep` a preparation hint ("gewürfelt", "zimmerwarm") shown only in the recipe. Units are limited to `g kg ml l EL TL Stk. Prise Bund Dose Packung`; categories to `importer.CATEGORIES`.
 
 Every request opens its own connection; multi-statement operations run in one transaction via `tx()`. Schema changes are versioned migrations (`MIGRATIONS`, `PRAGMA user_version`) applied at startup, with a backup `meal_planner.db.before-vN.bak` first ([0025](decisions/0025-versioned-migrations.md)).
 
@@ -52,9 +53,12 @@ All under the ingress root; JSON in/out; error `detail` strings are German (show
 | GET | `api/recipes` | All recipes incl. ingredients/steps, newest first; each with `last_cooked` (latest planned day up to today, or null) |
 | GET | `api/meta` | `{units, categories}` for the recipe editor |
 | GET | `api/recipes/{id}` | One recipe |
-| POST | `api/recipes` | Create a recipe manually (`title, servings, collection, source_url, ingredients, steps`) |
-| PUT | `api/recipes/{id}` | Replace a recipe's fields (thumbnail kept); rebuilds the shopping list |
-| POST | `api/recipes/import` | `{url?, caption?, collection}`: run importer, store recipe, download thumbnail |
+| POST | `api/recipes` | Create a recipe manually (`title, servings, collection, source_url, ingredients, steps, tags?`) |
+| PUT | `api/recipes/{id}` | Replace a recipe's fields (thumbnail kept; `tags` omitted = kept); rebuilds the shopping list |
+| POST | `api/recipes/import` | `{url?, caption?, collection, force?}`: run importer synchronously, store recipe, download thumbnail → `{id, title, warnings}`; 409 if the link is already saved (unless `force`) |
+| POST | `api/imports` | Same input, but starts a background job and returns it at once: `{id, url, status, recipe_id, title, error, warnings}` ([0026](decisions/0026-background-import.md)) |
+| GET | `api/imports` | Jobs, newest first (`status` running / done / failed) |
+| DELETE | `api/imports/{id}` | Dismiss a finished job |
 | DELETE | `api/recipes/{id}` | Delete recipe, its plan entries and thumbnail |
 | PUT | `api/recipes/{id}/rating` | `{rating: 1..5 \| null}`: set or remove the rating; the editor's PUT leaves it alone |
 | PUT | `api/recipes/{id}/photo` | Raw JPEG body (≤ 5 MB; the frontend scales to 1600 px and converts): own photo, stored as `thumbs/{id}.jpg`, `thumbnail` gets `?v=<ms>` so caches load the new file → `{thumbnail}` |
@@ -66,25 +70,32 @@ All under the ingress root; JSON in/out; error `detail` strings are German (show
 | GET | `api/ingredients` | `[{name, recipes, category}]`: ingredient names over all recipes, case ignored |
 | GET | `api/ingredients/suggestions` | Groups `{names, target}` of probably identical names (`app/similar.py`, [0023](decisions/0023-ingredient-suggestions.md)) |
 | POST | `api/ingredients/merge` | `{names, target}`: rename these ingredients in all recipes, list rebuilt → `{recipes}` ([0016](decisions/0016-merge-ingredients.md)) |
-| GET | `api/plan?start=YYYY-MM-DD&days=7` | Plan entries in range, joined with title/thumbnail; `list_id` set if on the shopping list |
-| POST | `api/plan` | `{day, recipe_id, servings?}` |
-| DELETE | `api/plan/{id}` | Remove plan entry (and take it off the list) |
-| GET | `api/shopping` | `{recipes, items}`: recipes on the list (with plan day); visible items sorted unchecked first, category in store order, name |
-| POST | `api/shopping/recipes` | `{plan_id}` or `{recipe_id, servings?}`: put on the list (idempotent per plan entry) |
-| POST | `api/shopping/recipes/range` | `{start, end}` (end exclusive): put all plan entries in range on the list → `{added}` |
-| PUT | `api/shopping/recipes/{id}` | `{servings}` (1–100): servings to buy for a recipe on the list; the plan entry keeps its servings; rebuilds the list |
+| GET | `api/plan?start=YYYY-MM-DD&days=7` | Plan entries in range, joined with title/thumbnail; `list_id` set if on the shopping list; `leftover_of`/`leftover_day` for leftover entries |
+| POST | `api/plan` | `{day` or `days[], recipe_id, servings?, meal_prep?, leftover_of?}` → `{id, ids}`; servings per day; meal prep: first day cooks for all ([0028](decisions/0028-multi-day-planning.md)) |
+| PUT | `api/plan/{id}` | `{day?, servings?}`: move or change an entry |
+| POST | `api/plan/copy` | `{source, target, days=7}`: copy entries, meal prep links kept → `{added, ids}` |
+| GET | `api/plan/suggestions?start=&days=7&limit=6` | "Was kochen wir?": recipes not planned in range nor cooked in 14 days, by rating and time since last cooked |
+| DELETE | `api/plan/{id}` | Remove plan entry (and take it off the list); its leftover entries become ordinary meals |
+| GET | `api/shopping` | `{recipes, items, pantry}`: recipes on the list (with plan day and `excluded`); visible items sorted unchecked first, category in store order, name; `pantry`: staples left off that list recipes need ("Vorrat prüfen") |
+| POST | `api/shopping/recipes` | `{plan_id}` or `{recipe_id, servings?}`, plus `excluded?` (names left off; omitted = pantry staples): put on the list (idempotent per plan entry; 400 for leftover entries) |
+| POST | `api/shopping/recipes/range` | `{start, end}` (end exclusive): put all plan entries in range on the list, without leftover entries and pantry staples → `{added}` |
+| PUT | `api/shopping/recipes/{id}` | `{servings?, excluded?}`: servings to buy (1–100) and/or left-off ingredients of a recipe on the list; the plan entry keeps its servings; rebuilds the list |
 | DELETE | `api/shopping/recipes/{id}` | Take a recipe off the list |
 | POST | `api/shopping` | `{name}`: manual item, category "Sonstiges" |
 | POST | `api/shopping/check` | `{name, unit, checked}`: check by key, survives rebuilds; used by the frontend → `{updated}` |
 | PATCH | `api/shopping/{id}` | `{checked}` by id (not used by the frontend anymore) |
 | DELETE | `api/shopping/checked` | Delete checked manual items, hide checked derived items |
 | DELETE | `api/shopping` | Empty the whole list |
+| GET | `api/pantry` | Pantry staples (names) |
+| PUT | `api/pantry` | `{name, have}`: add or remove a staple → the list |
+| GET | `api/backup` | Download of all recipes (with photos as base64), collections and pantry as `essensplaner-DATE.json` ([0029](decisions/0029-backup-file.md)) |
+| POST | `api/backup` | Such a file: adds recipes not yet saved (same title and link = skipped) → `{added, skipped}` |
 
 ## Shopping list
 
 Driven by `shopping_recipes` ([0007](decisions/0007-per-recipe-shopping-list.md)). Every add/remove of a list recipe calls `rebuild_list()`, which recomputes all derived items with `aggregate()`.
 
-`aggregate()` in `main.py`: for each list recipe, factor = list servings / recipe servings. `kg`→`g` and `l`→`ml` before summing; ingredients are merged by `(lowercased name, unit)`. Amounts are rounded to one decimal. The frontend shows ≥1000 g/ml as kg/l again. Checked and cleared state carry over by the same key, unless the required amount grew (then the item is unchecked and visible again). The frontend shows items with the same name but different units as one row ("50 g + 2 EL") with one checkbox that checks all of them ([0015](decisions/0015-ingredient-names.md)).
+`aggregate()` in `main.py`: for each list recipe, factor = list servings / recipe servings; ingredients in the entry's `excluded` are skipped. `kg`→`g` and `l`→`ml` before summing; ingredients are merged by `(lowercased name, unit)`. Amounts are rounded to one decimal. The frontend shows ≥1000 g/ml as kg/l again. Checked and cleared state carry over by the same key, unless the required amount grew (then the item is unchecked and visible again). The frontend shows items with the same name but different units as one row ("50 g + 2 EL") with one checkbox that checks all of them ([0015](decisions/0015-ingredient-names.md)).
 
 ## Frontend
 
@@ -100,18 +111,21 @@ js/format.js               esc(), html`` (auto-escaping), raw(), dates, amounts,
 js/icons.js                Material Design Icons used by the app: icon(name) → inline SVG
 js/theme.js                copies HA's theme variables from the parent page, sets data-theme dark/light
 js/shopping-store.js       offline cache + queue for the shopping list (no DOM)
+js/imports.js              background imports: tracks this device's jobs, polls, emits done/failed/changed (0026)
 js/views/collections.js    Sammlungen tab (start tab): grid, collection view, search, collection dialogs
 js/views/planner.js        Planer tab
-js/views/recipe.js         recipe detail, editor, import dialogs
-js/views/ingredients.js    Zutaten page (from Sammlungen): merge/rename ingredients
+js/views/recipe.js         recipe detail, plan dialog (several days, meal prep), editor, import dialog
+js/views/check.js          "Was brauchst du?" dialog before a recipe goes on the list; pantry toggles (0027)
+js/views/cook.js           cooking mode: one step at a time, full screen, Screen Wake Lock
+js/views/ingredients.js    Zutaten page (from Sammlungen): pantry staples, merge/rename ingredients
 js/views/shopping.js       Einkaufsliste tab, polling
 ```
 
-Markup declares behaviour with `data-act` (click), `data-change`, `data-input`, `data-enter`, `data-toggle`; arguments in `data-*`; handlers registered with `on(name, (el, event) => …)`. Views return `html` templates; `render()` puts the current tab's view into `#app`; when renders overlap, only the latest one is shown. Three tabs, the app starts on the first: Sammlungen (grid of collection tiles with collage, search over titles and ingredients, collection view with rename/delete, sorting (newest, A–Z, rating, last cooked; kept in `localStorage`) and a "4+ stars" filter; recipe dialog scales amounts with a servings stepper (view only; planning and the list take the servings shown), can plan the recipe on one of the next 14 days, put it on the list or open the editor; the editor can delete the recipe and set or remove its photo; import dialog offers manual entry; import and editor pick the collection from a dropdown of all collections with "+ Neue Sammlung …"), Planer (cart chip per meal toggles it on the list, removing a meal offers undo, "Woche auf die Einkaufsliste"), Einkaufsliste (collapsible "Für N Rezepte" with servings stepper per recipe, notes under item names, "Liste leeren"). Look: HA theme colors, Material Design Icons, button types `.btn`/`.btn.secondary`/`.icon-btn` ([0019](decisions/0019-visual-system.md)); dialogs are bottom sheets on phones, confirmations use `ask()`, messages and undo the `toast()` snackbar, never `confirm()`/`alert()` ([0020](decisions/0020-screen-redesign.md)). Full re-render via `innerHTML` after each action; all dynamic text goes through the escaping `html` tag. The shopping tab renders from a `localStorage` cache plus a persistent queue of pending changes (check, add, clear checked), so it works through dead spots ([0010](decisions/0010-offline-shopping-list.md)). It syncs (flush queue, then fetch) every 5 s, on returning to the app and on the `online` event, and re-renders only on change, not while typing or while a dialog is open. Requests time out after 8 s, the recipe import after 5 min; connection problems raise errors with `offline=true`.
+Markup declares behaviour with `data-act` (click), `data-change`, `data-input`, `data-enter`, `data-toggle`; arguments in `data-*`; handlers registered with `on(name, (el, event) => …)`. Views return `html` templates; `render()` puts the current tab's view into `#app`; when renders overlap, only the latest one is shown. Three tabs, the app starts on the first: Sammlungen (grid of collection tiles with collage, search over titles, tags and ingredients, collection view with rename/delete, sorting (newest, A–Z, rating, last cooked; kept in `localStorage`), a "4+ stars" filter and tag filter chips; backup download/restore; recipe dialog scales amounts with a servings stepper (view only; planning and the list take the servings shown), can plan the recipe on any of the next 14 days (several at once, optionally meal prep), put it on the list after the check dialog, start the cooking mode or open the editor; the editor can delete the recipe and set or remove its photo; import dialog offers manual entry; import and editor pick the collection from a dropdown of all collections with "+ Neue Sammlung …"), Planer (cart chip per meal puts it on the list via the check dialog or takes it off, leftover entries show "Reste vom …", ⋮ per meal to move/change/remove with undo, "Was kochen wir?" suggestions, "Vorwoche übernehmen" for an empty week, "Woche auf die Einkaufsliste"), Einkaufsliste (collapsible "Für N Rezepte" with servings stepper and "Zutaten auswählen" per recipe, "Vorrat prüfen" notice, notes under item names, "Liste leeren"). Look: HA theme colors, Material Design Icons, button types `.btn`/`.btn.secondary`/`.icon-btn` ([0019](decisions/0019-visual-system.md)); dialogs are bottom sheets on phones, confirmations use `ask()`, messages and undo the `toast()` snackbar, never `confirm()`/`alert()` ([0020](decisions/0020-screen-redesign.md)). Full re-render via `innerHTML` after each action; all dynamic text goes through the escaping `html` tag. The shopping tab renders from a `localStorage` cache plus a persistent queue of pending changes (check, add, clear checked), so it works through dead spots ([0010](decisions/0010-offline-shopping-list.md)). It syncs (flush queue, then fetch) every 5 s, on returning to the app and on the `online` event, and re-renders only on change, not while typing or while a dialog is open. Requests time out after 8 s; imports run in the background and are polled ([0026](decisions/0026-background-import.md)); connection problems raise errors with `offline=true`, other errors carry the HTTP `status`.
 
 ## Import pipeline
 
-`importer.import_one()` routes: pasted text → directly to the LLM; Instagram URL → caption fetch ([0004](decisions/0004-import-pipeline.md)); other URL → schema.org via `recipe-scrapers`, else visible page text ([0008](decisions/0008-web-page-import.md)). The model gets the ingredient names already used in the app and reuses them for the same ingredient; variants (light, Bio, …) go into the note ([0015](decisions/0015-ingredient-names.md)). Instagram fetches use the configured login, and failed ones name an expired or missing login ([0013](decisions/0013-instagram-login.md)). All paths end in `extract_recipe()` (one `save_recipe` tool call, asked for, not forced: [0014](decisions/0014-tool-call-not-forced.md)) so every recipe has the same German, structured shape.
+`importer.import_one()` routes: pasted text → directly to the LLM; Instagram URL → caption fetch ([0004](decisions/0004-import-pipeline.md)); other URL → schema.org via `recipe-scrapers`, else visible page text ([0008](decisions/0008-web-page-import.md)). The model gets the ingredient names already used in the app and reuses them for the same ingredient; variants (light, Bio, …) go into the note, preparation hints (gewürfelt, …) into `prep` ([0015](decisions/0015-ingredient-names.md)). Fewer than 3 ingredients or a redirect to another page are kept with a warning; the final URL is stored ([0026](decisions/0026-background-import.md)). Instagram fetches use the configured login, and failed ones name an expired or missing login ([0013](decisions/0013-instagram-login.md)). All paths end in `extract_recipe()` (one `save_recipe` tool call, asked for, not forced: [0014](decisions/0014-tool-call-not-forced.md)) so every recipe has the same German, structured shape.
 
 ## Tests
 

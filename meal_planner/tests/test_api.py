@@ -80,7 +80,7 @@ def login_seen(client, monkeypatch):
 
     def post(**opts):
         monkeypatch.setattr(main, "OPTS", opts)
-        assert client.post("/api/recipes/import", json={"url": "https://www.instagram.com/p/x/"}).status_code == 200
+        assert client.post("/api/recipes/import", json={"url": "https://www.instagram.com/p/x/", "force": True}).status_code == 200
         return seen["cookies"], seen["note"]
     return post
 
@@ -169,7 +169,7 @@ def test_delete_recipe_cascades(client, make_recipe):
     open(thumb, "wb").close()
     client.delete(f"/api/recipes/{rid}")
     assert client.get(f"/api/plan?start={TODAY}").json() == []
-    assert client.get("/api/shopping").json() == {"recipes": [], "items": []}
+    assert client.get("/api/shopping").json() == {"recipes": [], "items": [], "pantry": []}
     assert not os.path.exists(thumb)
 
 
@@ -255,7 +255,7 @@ def test_deleting_plan_entry_takes_it_off_the_list(client, make_recipe):
     pid = plan(client, make_recipe(ings=[ONION]))
     client.post("/api/shopping/recipes", json={"plan_id": pid})
     client.delete(f"/api/plan/{pid}")
-    assert client.get("/api/shopping").json() == {"recipes": [], "items": []}
+    assert client.get("/api/shopping").json() == {"recipes": [], "items": [], "pantry": []}
 
 
 def test_items_sorted_unchecked_first_then_store_order(client):
@@ -269,7 +269,7 @@ def test_clear_all(client, make_recipe):
     client.post("/api/shopping/recipes", json={"plan_id": plan(client, make_recipe(ings=[ONION]))})
     client.post("/api/shopping", json={"name": "Kaffee"})
     client.delete("/api/shopping")
-    assert client.get("/api/shopping").json() == {"recipes": [], "items": []}
+    assert client.get("/api/shopping").json() == {"recipes": [], "items": [], "pantry": []}
 
 
 # --- Schema migration --------------------------------------------------------------
@@ -333,7 +333,7 @@ def test_create_manual_recipe_normalises_input(client):
         ("Linsensuppe", 4, "Unsortiert", None, None)
     assert rec["steps"] == ["Zwiebel anschwitzen.", "Linsen kochen."]
     assert rec["ingredients"][0]["note"] is None
-    assert rec["ingredients"][2] == {"name": "Salz", "amount": None, "unit": None, "note": None, "category": "Sonstiges"}
+    assert rec["ingredients"][2] == {"name": "Salz", "amount": None, "unit": None, "note": None, "prep": None, "category": "Sonstiges"}
     assert client.get(f"/api/recipes/{rec['id']}").json() == rec
 
 
@@ -675,3 +675,230 @@ def test_ingredient_suggestions(client, make_recipe):
     make_recipe("B", 2, [("Zwiebeln", 2, "Stk.", "Obst & Gemüse"), ("zwiebel", 1, "Stk.", "Obst & Gemüse")])
     make_recipe("C", 2, [("Zwiebel", 1, "Stk.", "Obst & Gemüse")])
     assert client.get("/api/ingredients/suggestions").json() == [{"names": ["Zwiebel", "Zwiebeln"], "target": "Zwiebel"}]
+
+
+# --- Background import, duplicates, warnings (decision 0026) ----------------------
+
+def test_background_import_job(client, monkeypatch):
+    monkeypatch.setattr(importer, "import_one", lambda *a, **k: {**FAKE_RECIPE, "warnings": ["Nur 2 Zutaten erkannt, bitte prüfen."]})
+    job = client.post("/api/imports", json={"url": "https://example.com/suppe", "collection": "Mittag"}).json()
+    assert job["status"] == "running" and job["url"] == "https://example.com/suppe"
+    main.import_jobs.join()
+    [done] = [j for j in client.get("/api/imports").json() if j["id"] == job["id"]]
+    assert (done["status"], done["title"], done["warnings"]) == ("done", "Suppe", ["Nur 2 Zutaten erkannt, bitte prüfen."])
+    assert client.get(f"/api/recipes/{done['recipe_id']}").json()["collection"] == "Mittag"
+    client.delete(f"/api/imports/{job['id']}")
+    assert all(j["id"] != job["id"] for j in client.get("/api/imports").json())
+
+
+def test_failed_background_import_keeps_the_message(client, monkeypatch):
+    def fail(*a, **k):
+        raise RuntimeError("Seite nicht abrufbar: 404")
+    monkeypatch.setattr(importer, "import_one", fail)
+    job = client.post("/api/imports", json={"url": "https://example.com/weg"}).json()
+    main.import_jobs.join()
+    [failed] = [j for j in client.get("/api/imports").json() if j["id"] == job["id"]]
+    assert (failed["status"], failed["error"], failed["recipe_id"]) == ("failed", "Seite nicht abrufbar: 404", None)
+
+
+def test_import_needs_link_or_text(client):
+    assert client.post("/api/imports", json={}).status_code == 400
+
+
+def test_duplicate_link_is_reported(client, monkeypatch):
+    monkeypatch.setattr(importer, "import_one", lambda url, *a, **k: {**FAKE_RECIPE, "source_url": url})
+    client.post("/api/recipes/import", json={"url": "https://www.instagram.com/reel/ABC123/?igsh=x"})
+    for endpoint in ("/api/imports", "/api/recipes/import"):
+        r = client.post(endpoint, json={"url": "https://instagram.com/p/ABC123/"})
+        assert r.status_code == 409
+        assert r.json()["detail"] == "Dieser Link ist schon als „Suppe“ gespeichert."
+    assert client.post("/api/recipes/import", json={"url": "https://instagram.com/p/ABC123/", "force": True}).status_code == 200
+    assert client.post("/api/recipes/import", json={"url": "https://instagram.com/p/OTHER/"}).status_code == 200
+
+
+def test_import_returns_warnings_and_keeps_the_redirect_target(client, monkeypatch):
+    monkeypatch.setattr(importer, "import_one", lambda *a, **k: {
+        **FAKE_RECIPE, "source_url": "https://example.com/neu", "warnings": ["Der Link wurde weitergeleitet"]})
+    r = client.post("/api/recipes/import", json={"url": "https://example.com/alt"}).json()
+    assert r["warnings"] == ["Der Link wurde weitergeleitet"]
+    assert client.get(f"/api/recipes/{r['id']}").json()["source_url"] == "https://example.com/neu"
+
+
+# --- Preparation hints and tags ----------------------------------------------------
+
+def manual(**extra):
+    return {"title": "Salat", "servings": 2, "steps": ["Mischen"],
+            "ingredients": [{"name": "Gurke", "amount": 1, "unit": "Stk.", "note": "Bio", "prep": "gewürfelt", "category": "Obst & Gemüse"}],
+            **extra}
+
+
+def test_preparation_hint_is_stored_but_not_on_the_list(client):
+    rid = client.post("/api/recipes", json=manual()).json()["id"]
+    assert client.get(f"/api/recipes/{rid}").json()["ingredients"][0]["prep"] == "gewürfelt"
+    client.post("/api/shopping/recipes", json={"recipe_id": rid})
+    [item] = client.get("/api/shopping").json()["items"]
+    assert (item["name"], item["note"]) == ("Gurke", "Bio")
+
+
+def test_tags(client):
+    rid = client.post("/api/recipes", json=manual(tags=["schnell", " Vegetarisch ", "Schnell", ""])).json()["id"]
+    assert client.get(f"/api/recipes/{rid}").json()["tags"] == ["schnell", "Vegetarisch"]
+    client.put(f"/api/recipes/{rid}", json=manual())  # without tags: kept
+    assert client.get(f"/api/recipes/{rid}").json()["tags"] == ["schnell", "Vegetarisch"]
+    client.put(f"/api/recipes/{rid}", json=manual(tags=["Sommer"]))
+    assert client.get(f"/api/recipes/{rid}").json()["tags"] == ["Sommer"]
+    assert client.get("/api/recipes").json()[0]["tags"] == ["Sommer"]
+
+
+# --- Planning several days, meal prep, move, copy (decision 0028) ------------------
+
+def plan_entries(client, start=TODAY, days=14):
+    return client.get(f"/api/plan?start={start.isoformat()}&days={days}").json()
+
+
+def test_plan_several_days(client, make_recipe):
+    rid = make_recipe(servings=4, ings=[ONION])
+    days = [TODAY + timedelta(days=d) for d in (2, 0)]
+    r = client.post("/api/plan", json={"days": [d.isoformat() for d in days], "recipe_id": rid, "servings": 2}).json()
+    assert len(r["ids"]) == 2 and r["id"] == r["ids"][0]
+    entries = plan_entries(client)
+    assert [(e["day"], e["servings"], e["leftover_of"]) for e in entries] == [
+        (TODAY.isoformat(), 2, None), ((TODAY + timedelta(days=2)).isoformat(), 2, None)]
+    assert client.post("/api/plan", json={"days": [], "recipe_id": rid}).status_code == 400
+
+
+def test_meal_prep_cooks_once_and_shops_once(client, make_recipe):
+    rid = make_recipe(servings=2, ings=[ONION])
+    days = [(TODAY + timedelta(days=d)).isoformat() for d in range(3)]
+    ids = client.post("/api/plan", json={"days": days, "recipe_id": rid, "servings": 2, "meal_prep": True}).json()["ids"]
+    cook, *rest = plan_entries(client)
+    assert (cook["id"], cook["servings"], cook["leftover_of"]) == (ids[0], 6, None)
+    assert [(e["leftover_of"], e["leftover_day"], e["servings"]) for e in rest] == [(ids[0], days[0], 2)] * 2
+
+    assert client.post("/api/shopping/recipes/range", json={"start": days[0], "end": (TODAY + timedelta(days=7)).isoformat()}).json() == {"added": 1}
+    assert items(client) == {"Zwiebel": (3, "Stk.", 0)}  # 6 servings of a 2-servings recipe with 1 onion
+    r = client.post("/api/shopping/recipes", json={"plan_id": ids[1]})
+    assert r.status_code == 400 and "Reste" in r.json()["detail"]
+
+
+def test_deleting_the_cook_day_turns_leftovers_into_meals(client, make_recipe):
+    rid = make_recipe()
+    days = [(TODAY + timedelta(days=d)).isoformat() for d in range(2)]
+    ids = client.post("/api/plan", json={"days": days, "recipe_id": rid, "meal_prep": True}).json()["ids"]
+    client.delete(f"/api/plan/{ids[0]}")
+    [left] = plan_entries(client)
+    assert (left["id"], left["leftover_of"]) == (ids[1], None)
+
+
+def test_move_plan_entry(client, make_recipe):
+    pid = plan(client, make_recipe())
+    tomorrow = (TODAY + timedelta(days=1)).isoformat()
+    assert client.put(f"/api/plan/{pid}", json={"day": tomorrow, "servings": 5}).status_code == 200
+    [e] = plan_entries(client)
+    assert (e["day"], e["servings"]) == (tomorrow, 5)
+    assert client.put("/api/plan/999", json={"day": tomorrow}).status_code == 404
+
+
+def test_copy_week_keeps_meal_prep(client, make_recipe):
+    a, b = make_recipe("A"), make_recipe("B")
+    monday = TODAY - timedelta(days=TODAY.weekday())
+    plan(client, a, monday)
+    ids = client.post("/api/plan", json={"days": [(monday + timedelta(days=d)).isoformat() for d in (2, 3)],
+                                          "recipe_id": b, "meal_prep": True}).json()["ids"]
+    plan(client, a, monday + timedelta(days=7))  # next week isn't copied
+    next_monday = monday + timedelta(days=7)
+    copy = client.post("/api/plan/copy", json={"source": monday.isoformat(), "target": next_monday.isoformat()}).json()
+    assert copy["added"] == 3 and len(copy["ids"]) == 3
+    copied = [e for e in plan_entries(client, next_monday, 7)]
+    assert [(e["title"], e["day"]) for e in copied] == [
+        ("A", next_monday.isoformat()), ("A", next_monday.isoformat()),
+        ("B", (next_monday + timedelta(days=2)).isoformat()), ("B", (next_monday + timedelta(days=3)).isoformat())]
+    cook, left = copied[2], copied[3]
+    assert left["leftover_of"] == cook["id"] and cook["id"] not in ids
+    assert client.post("/api/plan/copy", json={"source": monday.isoformat(), "target": monday.isoformat()}).status_code == 400
+
+
+def test_plan_suggestions(client, make_recipe):
+    good, bad, planned, recent, fresh = (make_recipe(t) for t in ("Gut", "Schlecht", "Geplant", "Neulich", "Neu"))
+    client.put(f"/api/recipes/{good}/rating", json={"rating": 5})
+    client.put(f"/api/recipes/{bad}/rating", json={"rating": 1})
+    plan(client, good, TODAY - timedelta(days=40))
+    plan(client, planned, TODAY + timedelta(days=2))
+    plan(client, recent, TODAY - timedelta(days=3))
+    r = client.get(f"/api/plan/suggestions?start={TODAY.isoformat()}").json()
+    assert [s["title"] for s in r] == ["Gut", "Neu", "Schlecht"]
+    assert r[0]["last_cooked"] == (TODAY - timedelta(days=40)).isoformat() and r[1]["last_cooked"] is None
+    assert len(client.get(f"/api/plan/suggestions?start={TODAY.isoformat()}&limit=1").json()) == 1
+
+
+# --- Check dialog: left-off ingredients, pantry (decision 0027) --------------------
+
+SALT = ("Salz", None, None, "Gewürze")
+
+
+def test_excluded_ingredients_stay_off_the_list(client, make_recipe):
+    rid = make_recipe(ings=[ONION, SALT, MILK])
+    lid = client.post("/api/shopping/recipes", json={"recipe_id": rid, "excluded": ["salz", "Milch"]}).json()["id"]
+    assert set(items(client)) == {"Zwiebel"}
+    assert client.get("/api/shopping").json()["recipes"][0]["excluded"] == ["salz", "milch"]
+    client.put(f"/api/shopping/recipes/{lid}", json={"excluded": ["Salz"]})
+    assert set(items(client)) == {"Zwiebel", "Milch"}
+    client.put(f"/api/shopping/recipes/{lid}", json={"servings": 4})  # servings only: exclusions kept
+    assert items(client)["Zwiebel"] == (2, "Stk.", 0) and "Salz" not in items(client)
+
+
+def test_pantry_staples_are_left_off_by_default(client, make_recipe):
+    assert client.put("/api/pantry", json={"name": "Salz", "have": True}).json() == ["Salz"]
+    client.put("/api/pantry", json={"name": "Olivenöl", "have": True})
+    assert client.get("/api/pantry").json() == ["Olivenöl", "Salz"]
+    rid = make_recipe(ings=[ONION, SALT])
+    client.post("/api/shopping/recipes", json={"recipe_id": rid})
+    shop = client.get("/api/shopping").json()
+    assert [i["name"] for i in shop["items"]] == ["Zwiebel"]
+    assert shop["pantry"] == ["Salz"]  # reminder: check it at home
+
+    client.post("/api/shopping/recipes", json={"recipe_id": rid, "excluded": []})  # ticked in the dialog
+    assert set(items(client)) == {"Zwiebel", "Salz"}
+    client.put("/api/pantry", json={"name": "salz", "have": False})
+    assert client.get("/api/pantry").json() == ["Olivenöl"]
+
+
+def test_week_to_list_leaves_pantry_staples_off(client, make_recipe):
+    client.put("/api/pantry", json={"name": "Salz", "have": True})
+    plan(client, make_recipe(ings=[ONION, SALT]))
+    client.post("/api/shopping/recipes/range", json={"start": TODAY.isoformat(), "end": (TODAY + timedelta(days=1)).isoformat()})
+    assert set(items(client)) == {"Zwiebel"}
+
+
+# --- Backup file -------------------------------------------------------------------
+
+def test_backup_round_trip(client, tmp_path):
+    rid = client.post("/api/recipes", json=manual(tags=["Sommer"], source_url="https://example.com/salat")).json()["id"]
+    client.put(f"/api/recipes/{rid}/rating", json={"rating": 4})
+    client.put(f"/api/recipes/{rid}/photo", content=b"\xff\xd8\xff photo", headers={"Content-Type": "image/jpeg"})
+    client.post("/api/collections", json={"name": "Leer"})
+    client.put("/api/pantry", json={"name": "Salz", "have": True})
+    r = client.get("/api/backup")
+    assert r.headers["content-disposition"].startswith('attachment; filename="essensplaner-')
+    backup = r.json()
+    assert backup["format"] == "essensplaner" and backup["pantry"] == ["Salz"]
+    [rec] = backup["recipes"]
+    assert (rec["title"], rec["rating"], rec["tags"], rec["ingredients"][0]["prep"]) == ("Salat", 4, ["Sommer"], "gewürfelt")
+    assert rec["photo"]
+
+    assert client.post("/api/backup", json=backup).json() == {"added": 0, "skipped": 1}  # already there
+
+    main.q("DELETE FROM recipes")
+    main.q("DELETE FROM pantry")
+    assert client.post("/api/backup", json=backup).json() == {"added": 1, "skipped": 0}
+    [new] = client.get("/api/recipes").json()
+    assert (new["title"], new["rating"], new["tags"], new["collection"]) == ("Salat", 4, ["Sommer"], "Unsortiert")
+    assert new["thumbnail"].startswith(f"thumbs/{new['id']}.jpg")
+    assert open(tmp_path / f"{new['id']}.jpg", "rb").read() == b"\xff\xd8\xff photo"
+    assert "Leer" in [c["name"] for c in client.get("/api/collections").json()]
+    assert client.get("/api/pantry").json() == ["Salz"]
+
+
+def test_backup_rejects_other_files(client):
+    r = client.post("/api/backup", json={"recipes": []})
+    assert r.status_code == 422 and r.json()["detail"] == "Ungültige Eingabe: Format"

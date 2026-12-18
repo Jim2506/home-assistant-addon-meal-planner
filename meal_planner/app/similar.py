@@ -6,7 +6,8 @@ German compounds are often different ingredients (Kartoffel / Kartoffelmehl):
 - singular/plural and inflection: Zwiebel/Zwiebeln, Tomate/Tomaten, Karotte/Karotten;
 - a name plus a variant word: "Schmelzkäse light", "Mehl (Type 405)";
 - a name plus a portion word: Knoblauch/Knoblauchzehen, Zimt/Zimtstange, Thymian/Thymianzweige;
-- small typos in longer names: Paprika/Paprikia.
+- small typos in longer names: Paprika/Paprikia;
+- regional or common synonyms from SYNONYMS: Möhre/Karotte, Frühlingszwiebel/Lauchzwiebel.
 """
 import difflib
 import re
@@ -14,6 +15,23 @@ import re
 SUFFIXES = ("en", "er", "n", "e", "s")  # tried in this order, longest first
 PORTION_WORDS = ("zehen", "zehe", "stangen", "stange", "zweige", "zweig", "blätter", "blatt", "scheiben", "scheibe",
                  "stücke", "stück")  # not "würfel": Brühwürfel isn't Brühe
+# Names for the same thing in a store; only clear cases (Sahne and Schlagsahne are not always the same).
+SYNONYMS = (
+    ("Möhre", "Karotte", "Mohrrübe", "Gelbe Rübe"),
+    ("Frühlingszwiebel", "Lauchzwiebel", "Schlotte"),
+    ("Kartoffel", "Erdapfel"),
+    ("Tomatenmark", "Tomatenpüree"),
+    ("Aubergine", "Melanzani"),
+    ("Zucchini", "Zucchino"),
+    ("Hackfleisch", "Gehacktes", "Hack"),
+    ("Pfifferling", "Eierschwammerl"),
+    ("Quark", "Topfen"),
+    ("Sahne", "Rahm"),
+    ("Blumenkohl", "Karfiol"),
+    ("Rote Bete", "Rote Beete", "Rote Rübe"),
+    ("Brühe", "Bouillon"),
+    ("Speisestärke", "Maisstärke", "Maizena"),
+)
 TYPO_MIN_LENGTH = 6
 TYPO_RATIO = 0.9
 
@@ -41,11 +59,18 @@ def without_portion(name):
     return s
 
 
+def synonym_group(name):
+    """Index of the SYNONYMS group the name belongs to (plural and case ignored), or None."""
+    return SYNONYM_STEMS.get(stem(name))
+
+
 def same_ingredient(a, b):
     if a.casefold() == b.casefold():
         return False
     sa, sb = stem(a), stem(b)
     if sa == sb:
+        return True
+    if (group := synonym_group(a)) is not None and group == synonym_group(b):
         return True
     # variant word: one name is the other's first word plus more words
     if " " in a.strip() or " " in b.strip() or "(" in a + b:
@@ -55,6 +80,9 @@ def same_ingredient(a, b):
         return True
     shorter = min(len(sa), len(sb))
     return shorter >= TYPO_MIN_LENGTH and difflib.SequenceMatcher(None, sa, sb).ratio() >= TYPO_RATIO
+
+
+SYNONYM_STEMS = {stem(n): g for g, names in enumerate(SYNONYMS) for n in names}
 
 
 def suggestions(ingredients):

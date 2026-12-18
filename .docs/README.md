@@ -28,6 +28,10 @@
   - [0023: Suggest probably identical ingredient names](decisions/0023-ingredient-suggestions.md)
   - [0024: Pin direct dependencies, except yt-dlp](decisions/0024-pinned-dependencies.md)
   - [0025: Versioned schema migrations](decisions/0025-versioned-migrations.md)
+  - [0026: Import in the background, with duplicate check and warnings](decisions/0026-background-import.md)
+  - [0027: Check ingredients before shopping, pantry staples](decisions/0027-check-dialog-pantry.md)
+  - [0028: Several days, meal prep, moving and copying plans, suggestions](decisions/0028-multi-day-planning.md)
+  - [0029: Backup of all recipes as one file](decisions/0029-backup-file.md)
 
 ## Origin
 

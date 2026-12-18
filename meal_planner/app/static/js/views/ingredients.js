@@ -1,11 +1,13 @@
 // Ingredients page (decision 0016): merge differently named ingredients across all recipes,
-// e.g. "Knoblauchzehen" into "Knoblauch". Opened from the collections overview.
+// e.g. "Knoblauchzehen" into "Knoblauch". Also lists the pantry staples (decision 0027).
+// Opened from the collections overview.
 import { api } from '../api.js';
 import { $, closeDialog, on, openDialog, registerView, render } from '../core.js';
 import { html } from '../format.js';
 import { icon } from '../icons.js';
 
 let ingredients = []; // { name, recipes, category }, sorted by name
+let pantry = []; // pantry staples: names
 let suggestions = []; // { names, target } from the server, minus dismissed ones (decision 0023)
 const selected = new Set(); // names as listed
 let filter = '';
@@ -15,13 +17,20 @@ const recipesText = (n) => (n === 1 ? 'in 1 Rezept' : `in ${n} Rezepten`);
 
 registerView('ing', async () => {
   let all;
-  [ingredients, all] = await Promise.all([api('ingredients'), api('ingredients/suggestions')]);
+  [ingredients, all, pantry] = await Promise.all([api('ingredients'), api('ingredients/suggestions'), api('pantry')]);
   ingredients.sort(byName);
   const hidden = dismissed();
   suggestions = all.filter((s) => !hidden.includes(suggestionKey(s.names)));
   for (const name of [...selected]) if (!ingredients.some((i) => i.name === name)) selected.delete(name);
   return html`
     <div class="hd"><button class="icon-btn" data-act="tab" data-tab="rec" title="Zurück" aria-label="Zurück">${icon('back')}</button><h2>Zutaten</h2></div>
+    <h4>Habe ich immer da</h4>
+    ${pantry.length ? html`<div class="chips pad" id="pantry">${pantry.map((n) => html`
+      <span class="chip removable">${n}<button class="icon-btn" data-act="removePantry" data-name="${n}" title="Entfernen"
+        aria-label="${n} entfernen">${icon('close')}</button></span>`)}</div>` : ''}
+    <p class="row mut">${pantry.length ? 'Diese Zutaten kommen nicht von selbst auf die Einkaufsliste; sie werden dort zum Prüfen angezeigt.'
+      : 'Noch nichts. Beim Setzen eines Rezepts auf die Einkaufsliste lassen sich Zutaten als „habe ich immer da“ markieren, z. B. Salz und Öl.'}</p>
+    <h4>Zusammenführen</h4>
     <p class="row mut">Gleiche Zutaten mit verschiedenen Namen auswählen und zusammenführen, z. B. „Knoblauch“ und „Knoblauchzehen“. Das ändert die Zutat in allen Rezepten.</p>
     ${suggestions.length ? html`
       <h4>Vorschläge</h4>
@@ -90,6 +99,10 @@ on('selectIngredient', (el) => {
   if (el.checked) selected.add(el.dataset.name);
   else selected.delete(el.dataset.name);
   $('#ia').innerHTML = String(actionBar());
+});
+on('removePantry', async (el) => {
+  await api('pantry', 'PUT', { name: el.dataset.name, have: false });
+  return render();
 });
 on('clearIngredientSelection', () => {
   selected.clear();

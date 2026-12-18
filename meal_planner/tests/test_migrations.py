@@ -32,7 +32,17 @@ def old_db(tmp_path, monkeypatch):
 def test_fresh_database_gets_all_migrations():
     assert version() == len(main.MIGRATIONS)
     assert {"cleared", "note"} <= columns("shopping")
-    assert {"rating", "servings_guessed"} <= columns("recipes")
+    assert {"rating", "servings_guessed", "tags"} <= columns("recipes")
+    assert "leftover_of" in columns("plan")
+    assert "excluded" in columns("shopping_recipes")
+    assert {"key", "name"} <= columns("pantry")
+
+
+def test_old_rows_get_empty_new_columns(old_db):
+    main.init_db()
+    rid = main.q("SELECT id FROM recipes")[0]["id"]
+    assert main.q("SELECT tags FROM recipes") == [{"tags": None}]
+    assert main.recipe(rid)["tags"] == []
 
 
 def test_old_database_is_migrated_with_data_and_backup(old_db):

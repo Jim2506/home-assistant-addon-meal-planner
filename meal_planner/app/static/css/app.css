@@ -220,7 +220,9 @@ details .row { border-top: 1px solid var(--divider-color); padding-right: 4px; }
 .suggestion small { display: block; }
 .suggestion .btn { min-height: 36px; padding: 6px 14px; }
 .row .note { display: block; color: var(--secondary-text-color); font-size: 13px; }
-.list-recipe > span:first-child small { display: block; }
+.list-recipe > .pick { flex: 1; min-width: 0; text-align: left; padding: 4px 0; }
+.list-recipe > .pick small { display: block; }
+.list-recipe .link-text { color: var(--primary-color); font-weight: 500; }
 .stepper { display: inline-flex; align-items: center; flex: none !important; }
 .stepper b { min-width: 24px; text-align: center; font-weight: 500; }
 .stepper .icon-btn { width: 36px; height: 36px; }
@@ -281,6 +283,7 @@ h3[autofocus]:focus { outline: none; } /* takes the dialog's initial focus inste
 #dlg .actions.sticky { padding-bottom: calc(var(--pad) + env(safe-area-inset-bottom)); }
 .btn.destructive { background: var(--error-color); color: #fff; }
 .add-ing { margin-top: 10px; }
+.small-print { font-size: 13px; }
 /* Editor photo: preview and choose/remove */
 .photo { display: flex; align-items: center; gap: 12px; margin: 8px 0 4px; }
 #ep > img, #ep > .ph { display: grid; width: 96px; height: 96px; border-radius: 12px; object-fit: cover; }
@@ -288,9 +291,9 @@ h3[autofocus]:focus { outline: none; } /* takes the dialog's initial focus inste
 dialog label.btn { display: inline-flex; margin: 0; font-size: inherit; color: var(--primary-color); }
 .two { display: flex; gap: 8px; }
 .two label { flex: 1; }
-/* Editor ingredient: amount, unit, name, remove / category, note */
+/* Editor ingredient: amount, unit, name, remove / category, variant / preparation */
 .ing {
-  display: grid; grid-template-columns: 60px 72px 1fr 1fr auto; grid-template-areas: "a u n n x" "c c c o o";
+  display: grid; grid-template-columns: 60px 72px 1fr 1fr auto; grid-template-areas: "a u n n x" "c c c o o" "p p p p p";
   gap: 6px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--divider-color);
 }
 .ing input, .ing select { margin: 0; min-width: 0; }
@@ -299,7 +302,57 @@ dialog label.btn { display: inline-flex; margin: 0; font-size: inherit; color: v
 .ing .iu { grid-area: u; }
 .ing .ic { grid-area: c; }
 .ing .io { grid-area: o; }
+.ing .ip { grid-area: p; }
 .ing .icon-btn { grid-area: x; }
+
+/* Info line, e.g. imports running, pantry staples to check */
+.notice { display: flex; align-items: center; gap: 10px; margin: 8px 16px; padding: 10px 12px; border-radius: var(--radius); background: var(--tint); }
+.notice .i { color: var(--primary-color); }
+a.btn { text-decoration: none; }
+.chips.pad { margin: 0 16px; }
+.chip.removable { padding-right: 0; color: var(--primary-text-color); }
+.chip.removable .icon-btn { width: 32px; height: 32px; }
+.chip.removable .icon-btn .i { width: 18px; height: 18px; }
+.chip.leftover { margin-top: 6px; }
+dialog .card { margin: 8px 0; }
+h4 .chip { margin: 0 0 0 8px; vertical-align: middle; min-height: 28px; }
+.card > .icon-btn[aria-hidden] { color: var(--primary-color); }
+
+/* Check dialog: ingredients to put on the list, pantry toggle per row */
+.check-list { margin: 12px 0 0; }
+.check-list .row { padding: 4px 4px 4px 12px; gap: 4px; }
+.check-list label { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; margin: 0; padding: 8px 0; font-size: 16px; color: var(--primary-text-color); cursor: pointer; }
+.check-list label > span:not(.q) { flex: 1; min-width: 0; }
+.check-list .q { color: var(--secondary-text-color); white-space: nowrap; }
+.check-list .icon-btn:not(.on) { color: var(--disabled-text-color); }
+.hint-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.hint-row .i { width: 18px; height: 18px; }
+
+/* Plan dialog: days as toggle chips, meal prep option */
+.daypick { border: 0; padding: 0; margin: 12px 0 0; display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.daypick legend { font-size: 13px; color: var(--secondary-text-color); padding: 0; margin-bottom: 6px; }
+dialog .daypick label {
+  position: relative; display: flex; flex-direction: column; align-items: center; margin: 0; padding: 6px 0; min-height: var(--tap);
+  border: 1px solid var(--divider-color); border-radius: 8px; font-size: 12px; cursor: pointer;
+}
+.daypick label b { font-size: 15px; font-weight: 500; color: var(--primary-text-color); }
+.daypick input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: pointer; }
+.daypick label:has(input:checked) { background: var(--primary-color); border-color: var(--primary-color); color: var(--text-primary-color); }
+.daypick label:has(input:checked) b { color: var(--text-primary-color); }
+.daypick label:has(input:focus-visible) { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+dialog label.row.toggle { display: flex; align-items: flex-start; padding: 12px 0 0; margin: 4px 0 0; font-size: 16px; color: var(--primary-text-color); }
+label.row.toggle small { display: block; }
+
+/* Cooking mode: full screen, one step in large type */
+#dlg.cooking[open] {
+  width: 100%; max-width: 100%; height: 100%; max-height: 100%; margin: 0; border-radius: 0; display: flex; flex-direction: column;
+}
+.cook-hd { display: flex; align-items: center; gap: 8px; margin: -8px -8px 8px; color: var(--secondary-text-color); }
+.cook-step { flex: 1; font-size: 24px; line-height: 1.45; margin: 16px 0; }
+.cook-ing { margin: 0 0 8px; }
+.cook-ing .ingredients { margin: 0 16px 8px; border-top: 0; }
+.cook-awake { font-size: 13px; }
+#dlg.cooking .actions.sticky { margin-top: auto; }
 
 /* Snackbar above the navigation */
 #toast {

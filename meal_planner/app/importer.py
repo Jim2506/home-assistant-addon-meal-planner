@@ -66,7 +66,8 @@ RECIPE_TOOL = {
                         "name": {"type": "string", "description": "Grundprodukt ohne Mengen-, Zubereitungs- und Variantenhinweise, z. B. 'Zwiebel', 'Schmelzkäse'."},
                         "amount": {"type": ["number", "null"]},
                         "unit": {"type": ["string", "null"], "enum": UNITS + [None]},
-                        "note": {"type": ["string", "null"], "description": "z. B. 'gewürfelt', 'nach Belieben', 'light'."},
+                        "note": {"type": ["string", "null"], "description": "Variante oder Sorte, auf die es beim Einkauf ankommt, z. B. 'light', 'Bio', 'mehligkochend'; sonst null."},
+                        "prep": {"type": ["string", "null"], "description": "Zubereitungs- oder Mengenhinweis, z. B. 'gewürfelt', 'zimmerwarm', 'nach Belieben'; sonst null."},
                         "category": {"type": "string", "enum": CATEGORIES},
                     },
                     "required": ["name", "amount", "unit", "category"],
@@ -89,7 +90,7 @@ Regeln:
 - Mengen beziehen sich auf die im Text genannte Portionszahl.
 - Bei Seitentext von Webseiten: nur das Hauptrezept übernehmen; Navigation, Kommentare, Werbung und weitere Rezeptvorschläge ignorieren.
 - Zutatennamen sind das Grundprodukt im Singular oder in der üblichen Einkaufsform (z. B. 'Zwiebel', 'Knoblauch', 'Haferflocken').
-- Produktvarianten wie light, fettarm, laktosefrei, Bio oder Markennamen gehören in note, nicht in den Namen (z. B. Name 'Schmelzkäse', note 'light').
+- Produktvarianten wie light, fettarm, laktosefrei, Bio oder Markennamen gehören in note, nicht in den Namen (z. B. Name 'Schmelzkäse', note 'light'). Zubereitungshinweise wie gewürfelt, gehackt, zimmerwarm oder nach Belieben gehören in prep, nicht in note.
 - Steht eine Liste bereits verwendeter Zutatennamen dabei und ist eine Zutat dieselbe wie dort, übernimm diesen Namen exakt (z. B. 'Knoblauch' statt 'Knoblauchzehen', 'Frühlingszwiebel' statt 'Lauchzwiebeln'). Bei Stückangaben wie Zehen gilt dann Stk. mit diesem Namen.
 - Kategorie je Zutat aus: {', '.join(CATEGORIES)}."""
 
@@ -97,6 +98,7 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/124.0 Safari/537.36")
 
 
+MIN_INGREDIENTS = 3  # fewer: imported with a warning
 PAGE_TEXT_LIMIT = 20000  # chars of visible page text sent to the model in the fallback
 
 
@@ -134,7 +136,9 @@ def via_instaloader(url, cookies=None):
     sc = shortcode(url)
     if not sc:
         raise RuntimeError("kein Shortcode in der URL")
-    post = instaloader.Post.from_shortcode(instaloader.Instaloader(quiet=True).context, sc)
+    # One attempt with a timeout: by default instaloader retries rate limits for minutes.
+    loader = instaloader.Instaloader(quiet=True, max_connection_attempts=1, request_timeout=20)
+    post = instaloader.Post.from_shortcode(loader.context, sc)
     return {"caption": post.caption or "", "author": post.owner_username, "thumbnail": post.url}
 
 
@@ -219,7 +223,20 @@ def session_valid(cookies):
 
 # --- Step 1b: recipe web pages -------------------------------------------------
 
+def normalize_url(url):
+    """Comparable form of a recipe link: host without www, no scheme, query, fragment or trailing
+    slash; Instagram /reel/, /reels/, /tv/ and /p/ links of one post are the same."""
+    if not url:
+        return ""
+    p = urlparse(url.strip())
+    host = (p.hostname or "").lower().removeprefix("www.")
+    if host.endswith("instagram.com") and (sc := shortcode(url)):
+        return f"instagram.com/p/{sc}"
+    return host + p.path.rstrip("/")
+
+
 def fetch_page(url):
+    """Returns (html, final URL after redirects)."""
     if urlparse(url).scheme not in ("http", "https"):
         raise RuntimeError("Nur http(s)-Links werden unterstützt")
     try:
@@ -229,7 +246,7 @@ def fetch_page(url):
         raise RuntimeError(f"Seite nicht abrufbar: {e}") from e
     if "charset" not in r.headers.get("Content-Type", "").lower():
         r.encoding = r.apparent_encoding  # requests would assume ISO-8859-1 for text/html
-    return r.text
+    return r.text, r.url or url
 
 
 def via_schema(html_text, url):
@@ -270,12 +287,13 @@ def via_page_text(html_text, url):
 
 
 def fetch_web(url):
-    html_text = fetch_page(url)
+    html_text, final_url = fetch_page(url)
     try:
-        res, method = via_schema(html_text, url), "schema.org"
+        res, method = via_schema(html_text, final_url), "schema.org"
     except Exception:  # no or unusable structured data
-        res, method = via_page_text(html_text, url), "seitentext"
+        res, method = via_page_text(html_text, final_url), "seitentext"
     res["method"] = method
+    res["final_url"] = final_url
     return res
 
 
@@ -330,11 +348,18 @@ def import_one(url=None, caption=None, cookies=None, cookie_note=None, known_nam
     else:
         raise RuntimeError("Link oder Beschreibungstext nötig")
     recipe = extract_recipe(meta["caption"], meta["author"], known_names)
-    recipe.update(source_url=url, thumbnail=meta["thumbnail"], fetch_method=meta["method"])
+    recipe.update(source_url=url, thumbnail=meta["thumbnail"], fetch_method=meta["method"], warnings=[])
     if not recipe.get("recipe_found"):
         raise RuntimeError("kein Rezept im Text: " + (recipe.get("missing_reason") or "?"))
-    if len(recipe["ingredients"]) < 3:
-        raise RuntimeError(f"nur {len(recipe['ingredients'])} Zutaten erkannt")
+    if not recipe["ingredients"]:
+        raise RuntimeError("keine Zutaten erkannt")
+    if len(recipe["ingredients"]) < MIN_INGREDIENTS:  # e.g. a teaser text; kept, but worth a look
+        recipe["warnings"].append(f"Nur {len(recipe['ingredients'])} Zutaten erkannt, bitte prüfen.")
+    final = meta.get("final_url")
+    if final and normalize_url(final) != normalize_url(url):
+        # A dead link redirected to another page may be another recipe.
+        recipe["source_url"] = final
+        recipe["warnings"].append(f"Der Link wurde weitergeleitet zu {final}, bitte prüfen, ob es das gewünschte Rezept ist.")
     return recipe
 
 

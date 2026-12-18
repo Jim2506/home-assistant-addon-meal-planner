@@ -131,8 +131,9 @@ def test_manual_recipe_create_edit_and_validation(open_page):
     expect(pg.locator(".tile", has_text="Abends")).to_contain_text("1 Rezept")
 
 
-def test_slow_import_is_not_cut_off(open_page, monkeypatch):
-    """Imports take longer than the 8 s timeout of ordinary requests (yt-dlp, thinking model)."""
+def test_import_runs_in_the_background(open_page, monkeypatch):
+    """Imports take longer than the 8 s timeout of ordinary requests (yt-dlp, thinking model):
+    the dialog closes at once and a snackbar reports the result."""
     from app import importer
 
     def slow_import(url, caption, cookies, cookie_note=None, known_names=()):
@@ -145,10 +146,51 @@ def test_slow_import_is_not_cut_off(open_page, monkeypatch):
     pg.click("button >> text=Rezept hinzufügen")
     pg.fill("#u", "https://www.instagram.com/p/abc/")
     pg.click("#ib")
-    expect(pg.locator("#m")).to_contain_text("Importiere")
-    expect(pg.locator("#dlg")).not_to_be_visible(timeout=20000)  # closed on success
-    expect(pg.locator("#m")).not_to_contain_text("Fehlgeschlagen")
+    expect(pg.locator("#dlg")).not_to_be_visible()
+    expect(pg.locator("#imports")).to_contain_text("Ein Rezept wird importiert")
+    expect(pg.locator("#toast")).to_contain_text("„Langsame Suppe“ importiert.", timeout=20000)
+    expect(pg.locator("#imports")).to_be_empty()
     expect(pg.locator(".tile", has_text="Unsortiert")).to_contain_text("1 Rezept")
+    pg.click("#toast >> text=Ansehen")
+    expect(pg.locator("dialog h3")).to_have_text("Langsame Suppe")
+
+
+def test_import_of_a_saved_link_asks_first(open_page, client, monkeypatch):
+    from app import importer
+    seen = []
+    monkeypatch.setattr(importer, "import_one", lambda url, *a, **k: seen.append(url) or {
+        "recipe_found": True, "title": "Neu", "servings": 2, "steps": [], "thumbnail": None, "source_url": url,
+        "warnings": ["Nur 2 Zutaten erkannt, bitte prüfen."],
+        "ingredients": [{"name": n, "amount": 1, "unit": "Stk.", "category": "Sonstiges"} for n in "AB"]})
+    client.post("/api/recipes", json={"title": "Suppe", "servings": 2, "source_url": "https://www.instagram.com/p/abc/"})
+    pg = open_page()
+    pg.click("button >> text=Rezept hinzufügen")
+    pg.fill("#u", "https://instagram.com/reel/abc")
+    pg.click("#ib")
+    expect(pg.locator("#ask")).to_contain_text("Dieser Link ist schon als „Suppe“ gespeichert.")
+    pg.click("#ask button >> text=Abbrechen")
+    expect(pg.locator("#u")).to_be_visible()  # the dialog stays
+    assert seen == []
+    pg.click("#ib")
+    pg.click("#ask button >> text=Importieren")
+    expect(pg.locator("#toast")).to_contain_text("„Neu“ importiert. Nur 2 Zutaten erkannt, bitte prüfen.", timeout=10000)
+    assert seen == ["https://instagram.com/reel/abc"]
+
+
+def test_failed_import_offers_the_dialog_again(open_page, monkeypatch):
+    from app import importer
+
+    def fail(*a, **k):
+        raise RuntimeError("Instagram verlangt eine Anmeldung")
+    monkeypatch.setattr(importer, "import_one", fail)
+    pg = open_page()
+    pg.click("button >> text=Rezept hinzufügen")
+    pg.fill("#u", "https://www.instagram.com/p/xyz/")
+    pg.click("#ib")
+    expect(pg.locator("#toast")).to_contain_text("Import fehlgeschlagen: Instagram verlangt eine Anmeldung", timeout=10000)
+    pg.click("#toast >> text=Nochmal")
+    expect(pg.locator("#u")).to_have_value("https://www.instagram.com/p/xyz/")
+    expect(pg.locator("#c")).to_be_focused()
 
 
 def test_latest_tab_wins_when_renders_overlap(open_page, base_url):
@@ -176,9 +218,14 @@ def test_plan_recipe_from_collection(open_page, client):
     pg.locator(".tile", has_text="Alle Rezepte").click()
     pg.locator(".card", has_text="Linsensuppe").click()
     pg.click("dialog >> text=Einplanen")
-    expect(pg.locator("#pd option").first).to_contain_text("Heute, ")
+    expect(pg.locator("#pd label").first).to_contain_text("Heute")
+    expect(pg.locator("#pd input:checked")).to_have_count(1)  # today
     expect(pg.locator("#ps")).to_have_value("4")
-    pg.select_option("#pd", tomorrow.isoformat())
+    pg.locator("#pd input").first.uncheck()
+    pg.click("dialog button >> text=Einplanen")
+    expect(pg.locator("#pe")).to_have_text("Bitte mindestens einen Tag auswählen.")
+    pg.check(f"#pd input[value='{tomorrow.isoformat()}']")
+    expect(pg.locator("#pm-row")).to_be_hidden()  # meal prep needs two days
     pg.fill("#ps", "2")
     pg.click("dialog button >> text=Einplanen")
     expect(pg.locator("dialog p")).to_contain_text("Eingeplant für")
@@ -213,6 +260,7 @@ def test_collection_dropdowns_offer_all_collections(open_page, client, monkeypat
     pg.fill("#k-new", "Salate")
     pg.click("#ib")
     expect(pg.locator("#dlg")).not_to_be_visible()
+    expect(pg.locator("#toast")).to_contain_text("importiert", timeout=10000)
     assert [r["collection"] for r in client.get("/api/recipes").json() if r["title"] == "Salat"] == ["Salate"]
 
     # Editor: move an existing recipe to another existing collection.
@@ -234,9 +282,11 @@ def test_plan_cart_toggle_and_shopping_list(open_page, client):
     pg = open_page()
     pg.click("nav >> text=Planer")
     pg.locator("[data-act=planDialog]").first.click()
-    pg.click("dialog >> text=Speichern")
+    pg.click("dialog button >> text=Einplanen")
     expect(pg.locator(".cart.on")).to_have_count(0)
     pg.locator(".cart").first.click()
+    expect(pg.locator("#cl .row")).to_have_count(3)  # check dialog: all ingredients ticked
+    pg.click("dialog button >> text=Auf die Liste")
     expect(pg.locator(".cart.on")).to_have_count(1)
 
     pg.click("nav >> text=Einkaufsliste")
@@ -263,7 +313,8 @@ def test_remove_planned_meal_and_undo(open_page, client):
     expect(pg.locator(".day.today em")).to_have_text("Heute")
     expect(pg.locator(".cart.on")).to_have_text("Auf der Liste")
 
-    pg.click("[aria-label='Linsensuppe aus dem Plan entfernen']")
+    pg.click("[aria-label='Linsensuppe ändern oder entfernen']")
+    pg.click("dialog >> text=Entfernen")
     expect(pg.locator(".card.meal")).to_have_count(0)
     expect(pg.locator("#toast")).to_contain_text("„Linsensuppe“ entfernt")
     assert client.get("/api/shopping").json()["recipes"] == []
@@ -439,7 +490,7 @@ def test_merge_and_rename_ingredients(open_page, client):
     names = lambda: sorted(i["name"] for i in client.get("/api/ingredients").json())
 
     pg = open_page()
-    pg.click("text=Zutaten zusammenführen")
+    pg.click("text=Zutaten und Vorrat")
     expect(pg.locator("#app h2")).to_have_text("Zutaten")
     expect(pg.locator("nav .on")).to_have_text("Sammlungen")
     expect(pg.locator("#il .row span")).to_have_text(
@@ -480,7 +531,7 @@ def test_merge_into_a_different_name(open_page, client):
     ing = lambda name: {"name": name, "amount": 1, "unit": "Stk.", "category": "Obst & Gemüse"}
     seed_recipe(client, "Salat", ingredients=[ing("Lauchzwiebel"), ing("Lauchzwiebeln"), ing("Gurke")])
     pg = open_page()
-    pg.click("text=Zutaten zusammenführen")
+    pg.click("text=Zutaten und Vorrat")
     for name in ("Lauchzwiebel", "Lauchzwiebeln"):
         pg.locator("#il .row", has_text=name).first.locator("input").check()
     pg.click("#ia >> text=2 zusammenführen")
@@ -593,6 +644,7 @@ def test_put_recipe_on_list_from_detail(open_page, client):
     pg.locator(".tile", has_text="Alle Rezepte").click()
     pg.locator(".card").click()
     pg.click("dialog >> text=Einkaufsliste")
+    pg.click("dialog button >> text=Auf die Liste")
     expect(pg.locator("#toast")).to_contain_text("Auf der Einkaufsliste")
     pg.click("#toast >> text=Ansehen")
     expect(pg.locator("details summary")).to_have_text("Für 1 Rezept")
@@ -685,7 +737,7 @@ def test_ingredient_suggestions(open_page, client):
     seed_recipe(client, "Curry", ingredients=[ing("Zwiebel"), ing("Knoblauchzehen")])
     seed_recipe(client, "Suppe", ingredients=[ing("Zwiebeln"), ing("Knoblauch")])
     pg = open_page()
-    pg.click("text=Zutaten zusammenführen")
+    pg.click("text=Zutaten und Vorrat")
     suggestion = pg.locator(".suggestion")
     expect(suggestion).to_have_count(2)
     expect(suggestion.first).to_contain_text("Knoblauch, Knoblauchzehen")
@@ -700,7 +752,7 @@ def test_ingredient_suggestions(open_page, client):
     pg.click("[aria-label='Vorschlag ausblenden']")
     expect(suggestion).to_have_count(0)
     pg.reload()
-    pg.click("text=Zutaten zusammenführen")
+    pg.click("text=Zutaten und Vorrat")
     expect(pg.locator("#il .row").first).to_be_visible()
     expect(suggestion).to_have_count(0)  # dismissed stays dismissed on this device
 
@@ -723,8 +775,175 @@ def test_scale_servings_in_recipe_view(open_page, client):
     expect(pg.locator("#rs")).to_have_text("4 Portionen")  # kept
 
     pg.click("dialog button >> text=Einkaufsliste")
+    expect(pg.locator("#cl .q")).to_have_text(["1 kg", "", "400 ml"])  # check dialog scaled too
+    pg.click("dialog button >> text=Auf die Liste")
     expect(pg.locator("#toast")).to_contain_text("Auf der Einkaufsliste")
     assert client.get("/api/shopping").json()["recipes"][0]["servings"] == 4
 
     pg.locator(".stars button").nth(2).click()  # re-render after rating keeps the scaled view
     expect(pg.locator("#rs")).to_have_text("4 Portionen")
+
+
+# --- Check dialog and pantry (decision 0027) ------------------------------------------------
+
+def test_untick_ingredients_and_mark_pantry_staples(open_page, client):
+    seed_recipe(client, "Linsensuppe")  # Kartoffeln, Salz, Sahne
+    pg = open_page()
+    pg.locator(".tile", has_text="Alle Rezepte").click()
+    pg.locator(".card").click()
+    pg.click("dialog button >> text=Einkaufsliste")
+    expect(pg.locator("#cl .ck:checked")).to_have_count(3)
+    pg.click("[aria-label='Salz: habe ich immer da']")
+    expect(pg.locator("[aria-label='Salz: habe ich immer da']")).to_have_attribute("aria-pressed", "true")
+    expect(pg.locator("#cl .row", has_text="Salz").locator(".ck")).not_to_be_checked()
+    pg.locator("#cl .row", has_text="Sahne").locator(".ck").uncheck()  # still some in the fridge
+    pg.click("dialog button >> text=Auf die Liste")
+    pg.click("#toast >> text=Ansehen")
+
+    expect(pg.locator("label.row span:not(.q)")).to_have_text(["Kartoffeln"])
+    expect(pg.locator(".notice")).to_have_text("Vorrat prüfen: Salz")
+    pg.locator("details summary").click()
+    expect(pg.locator(".list-recipe")).to_contain_text("2 Zutaten weggelassen")
+    pg.click(".list-recipe >> text=2 Zutaten weggelassen")
+    pg.locator("#cl .row", has_text="Sahne").locator(".ck").check()
+    pg.click("dialog >> text=Speichern")
+    expect(pg.locator("label.row span:not(.q)")).to_have_text(["Kartoffeln", "Sahne"])
+    assert client.get("/api/pantry").json() == ["Salz"]
+
+    pg.click("nav >> text=Sammlungen")
+    pg.click("[aria-label=Zurück]")  # out of "Alle Rezepte"
+    pg.click("text=Zutaten und Vorrat")
+    expect(pg.locator("#pantry")).to_contain_text("Salz")
+    pg.click("[aria-label='Salz entfernen']")
+    expect(pg.locator("#pantry")).to_have_count(0)
+    assert client.get("/api/pantry").json() == []
+
+
+# --- Planner: several days, meal prep, move, copy, suggestions (decision 0028) ---------------
+
+def test_meal_prep_from_the_recipe(open_page, client):
+    seed_recipe(client, "Chili", servings=4)
+    monday = date.today() - timedelta(days=date.today().weekday())
+    days = [monday + timedelta(days=7 + d) for d in (0, 1, 2)]  # next week, all inside the 14 days offered
+    pg = open_page()
+    pg.locator(".tile", has_text="Alle Rezepte").click()
+    pg.locator(".card").click()
+    pg.click("dialog >> text=Einplanen")
+    pg.locator("#pd input").first.uncheck()
+    for d in days:
+        pg.check(f"#pd input[value='{d.isoformat()}']")
+    pg.fill("#ps", "2")
+    pg.check("#pm")
+    pg.click("dialog button >> text=Einplanen")
+    expect(pg.locator("dialog p")).to_contain_text("Eingeplant an 3 Tagen ab")
+    expect(pg.locator("dialog p")).to_contain_text("(Meal Prep)")
+    pg.click("dialog >> text=Zum Planer")
+
+    meals = pg.locator(".card.meal")
+    expect(meals).to_have_count(3)
+    expect(meals.nth(0)).to_contain_text("6 Portionen · Meal Prep")
+    expect(meals.nth(1).locator(".leftover")).to_contain_text("Reste vom")
+    expect(pg.locator(".cart")).to_have_count(1)  # only the cook day is shopped for
+    pg.click("text=Woche auf die Einkaufsliste")
+    expect(row(pg, "Kartoffeln")).to_contain_text("750 g")  # 6 of 4 servings
+
+
+def test_move_a_meal_and_take_over_last_week(open_page, client):
+    rid = seed_recipe(client, "Linsensuppe")
+    monday = date.today() - timedelta(days=date.today().weekday())
+    client.post("/api/plan", json={"day": monday.isoformat(), "recipe_id": rid})
+    pg = open_page()
+    pg.click("nav >> text=Planer")
+    pg.click("[aria-label='Linsensuppe ändern oder entfernen']")
+    pg.select_option("#md", (monday + timedelta(days=2)).isoformat())
+    pg.fill("#mp", "5")
+    pg.click("dialog >> text=Speichern")
+    expect(pg.locator("#toast")).to_contain_text("verschoben auf Mittwoch")
+    expect(pg.locator(".day").nth(2).locator(".card.meal")).to_contain_text("5 Portionen")
+
+    expect(pg.locator("text=Vorwoche übernehmen")).to_have_count(0)  # this week isn't empty
+    pg.click("[aria-label='Nächste Woche']")
+    pg.click("text=Vorwoche übernehmen")
+    expect(pg.locator("#toast")).to_contain_text("1 Gericht aus der Vorwoche übernommen")
+    expect(pg.locator(".day").nth(2).locator(".card.meal")).to_contain_text("Linsensuppe")
+    pg.click("#toast >> text=Rückgängig")
+    expect(pg.locator(".card.meal")).to_have_count(0)
+
+
+def test_what_shall_we_cook(open_page, client):
+    good = seed_recipe(client, "Lieblingscurry")
+    seed_recipe(client, "Neues Rezept")
+    client.put(f"/api/recipes/{good}/rating", json={"rating": 5})
+    pg = open_page()
+    pg.click("nav >> text=Planer")
+    pg.click("text=Was kochen wir?")
+    expect(pg.locator("dialog .card b")).to_have_text([re.compile("^Lieblingscurry"), re.compile("^Neues Rezept")])
+    expect(pg.locator("dialog .card").first).to_contain_text("noch nie gekocht")
+    pg.locator("dialog .card").first.click()
+    expect(pg.locator("#pd input:checked")).to_have_count(1)
+    pg.click("dialog button >> text=Einplanen")
+    expect(pg.locator(".card.meal")).to_contain_text("Lieblingscurry")
+
+
+# --- Cooking mode, tags, preparation hints ------------------------------------------------------
+
+def test_cooking_mode_steps(open_page, client):
+    client.post("/api/recipes", json={"title": "Pfannkuchen", "servings": 2, "steps": ["Teig rühren", "Backen"],
+                                      "ingredients": [{"name": "Mehl", "amount": 200, "unit": "g"}]})
+    pg = open_page()
+    pg.locator(".tile", has_text="Alle Rezepte").click()
+    pg.locator(".card").click()
+    pg.click("dialog [aria-label='Mehr Portionen']")
+    pg.click("dialog >> text=Kochmodus")
+    expect(pg.locator("#dlg")).to_have_class("cooking")
+    expect(pg.locator(".cook-step")).to_have_text("Teig rühren")
+    expect(pg.locator(".cook-hd")).to_contain_text("Schritt 1 von 2")
+    pg.click(".cook-ing summary")
+    expect(pg.locator(".cook-ing li")).to_have_text(["300 g Mehl"])  # 3 servings
+    pg.click("dialog >> text=Weiter")
+    expect(pg.locator(".cook-step")).to_have_text("Backen")
+    pg.click("dialog >> text=Fertig")
+    expect(pg.locator("#dlg")).not_to_have_class("cooking")
+    expect(pg.locator("#rs")).to_have_text("3 Portionen")
+
+
+def test_tags_and_preparation_hints(open_page, client):
+    seed_recipe(client, "Linsensuppe", collection="Mittag")
+    seed_recipe(client, "Salat", collection="Mittag")
+    pg = open_page()
+    pg.locator(".tile", has_text="Mittag").click()
+    pg.locator(".card", has_text="Salat").click()
+    pg.click("dialog [aria-label=Bearbeiten]")
+    pg.fill("#etg", "schnell, vegetarisch")
+    pg.locator("#ei .ing").first.locator(".ip").fill("gewürfelt")
+    pg.locator("#ei .ing").first.locator(".io").fill("festkochend")
+    pg.click("dialog >> text=Speichern")
+    expect(pg.locator("dialog .chips")).to_contain_text("vegetarisch")
+    expect(pg.locator("#ri li").first).to_have_text("500 g Kartoffeln festkochend, gewürfelt")
+    pg.click("dialog [aria-label=Schließen]")
+
+    pg.click(".sortbar >> text=schnell")
+    expect(pg.locator(".card b")).to_have_text([re.compile("^Salat")])
+    pg.click(".sortbar >> text=schnell")
+    expect(pg.locator(".card")).to_have_count(2)
+    pg.click("[aria-label=Zurück]")
+    pg.fill("#q", "vegetar")
+    expect(pg.locator(".card b")).to_have_text([re.compile("^Salat")])
+
+
+def test_backup_and_restore(open_page, client, tmp_path):
+    seed_recipe(client, "Linsensuppe")
+    backup = client.get("/api/backup").json()
+    backup["recipes"][0]["title"] = "Linsensuppe (alt)"
+    path = tmp_path / "sicherung.json"
+    path.write_text(__import__("json").dumps(backup), encoding="utf-8")
+    bad = tmp_path / "kaputt.json"
+    bad.write_text("kein json", encoding="utf-8")
+    pg = open_page()
+    pg.click("text=Sichern und wiederherstellen")
+    expect(pg.locator("dialog a.btn")).to_have_attribute("href", "api/backup")
+    pg.set_input_files("#bf", str(bad))
+    expect(pg.locator("#bm")).to_have_text("Die Datei ist keine Essensplaner-Sicherung.")
+    pg.set_input_files("#bf", str(path))
+    expect(pg.locator("#toast")).to_contain_text("1 Rezept hinzugefügt.")
+    assert sorted(r["title"] for r in client.get("/api/recipes").json()) == ["Linsensuppe", "Linsensuppe (alt)"]

@@ -17,7 +17,10 @@ Rezepte aus Instagram importieren, im Wochenplaner einplanen und daraus eine Ein
 
 1. Reiter **Sammlungen** → **+ Rezept hinzufügen**
 2. Link einfügen, Sammlung wählen, **Importieren**. Das kann ein Instagram-Beitrag oder eine Rezeptseite sein (z. B. Chefkoch oder ein Foodblog). Rezepte von englischsprachigen Seiten werden ins Deutsche übersetzt.
-3. Klappt der Link nicht (z. B. weil Instagram oder die Seite blockiert), den Beschreibungstext bzw. das Rezept von der Seite kopieren und in das Textfeld einfügen. Der eingefügte Text hat dann Vorrang; der Link wird nur noch als Quelle gespeichert.
+3. Der Dialog schließt sich sofort, der Import läuft im Hintergrund weiter (meist unter einer Minute). Oben in den Sammlungen steht so lange „Ein Rezept wird importiert …“; du kannst währenddessen weitermachen. Ist das Rezept fertig, erscheint unten „„…“ importiert.“ mit **Ansehen**.
+4. Klappt der Link nicht (z. B. weil Instagram oder die Seite blockiert), meldet der Hinweis den Grund. **Nochmal** öffnet den Dialog mit dem Link: Beschreibungstext bzw. Rezept von der Seite kopieren und in das Textfeld einfügen. Der eingefügte Text hat dann Vorrang; der Link wird nur noch als Quelle gespeichert.
+
+Ist ein Link schon gespeichert, fragt der Essensplaner nach („Dieser Link ist schon als „…“ gespeichert.“), statt das Rezept doppelt anzulegen. Erkennt der Import nur ein oder zwei Zutaten oder leitet die Seite auf eine andere Adresse weiter, wird das Rezept trotzdem gespeichert und der Hinweis sagt, was du prüfen solltest.
 
 ### Direkt aus Instagram teilen
 
@@ -29,7 +32,7 @@ Mit der Home-Assistant-App auf dem Handy geht es auch ohne den Essensplaner zu �
 
 Geteilt werden kann alles mit einem Link. Teilst du etwas ohne Link an Home Assistant, ignoriert der Essensplaner es. Ist das Add-on gerade gestoppt oder startet neu, geht das Geteilte verloren; dann einfach nochmal teilen.
 
-Beim Import werden Zutatennamen vereinheitlicht: Gibt es eine Zutat schon in einem anderen Rezept, wird derselbe Name verwendet (z. B. „Knoblauch“ statt „Knoblauchzehen“). Varianten wie „light“, „fettarm“ oder „Bio“ stehen als Hinweis an der Zutat, nicht im Namen, damit sie auf der Einkaufsliste zusammengefasst werden.
+Beim Import werden Zutatennamen vereinheitlicht: Gibt es eine Zutat schon in einem anderen Rezept, wird derselbe Name verwendet (z. B. „Knoblauch“ statt „Knoblauchzehen“). Sorten wie „light“, „fettarm“ oder „Bio“ stehen als Hinweis an der Zutat, nicht im Namen, damit sie auf der Einkaufsliste zusammengefasst werden. Zubereitungshinweise wie „gewürfelt“ oder „zimmerwarm“ stehen nur im Rezept, nicht auf der Einkaufsliste.
 
 Rezepte, deren Zutaten nur in den Kommentaren stehen („Kommentiere REZEPT“), können nicht importiert werden.
 
@@ -54,22 +57,30 @@ Die App startet im Reiter **Sammlungen**. Er zeigt alle Sammlungen als Kacheln m
 - **Sammlung wählen:** Beim Import ist die gerade geöffnete Sammlung vorausgewählt; die Liste zeigt alle Sammlungen.
 - **Umbenennen oder löschen:** Sammlung öffnen → **⋮** (oben rechts). Beim Löschen wandern die Rezepte nach „Unsortiert“; „Unsortiert“ selbst bleibt immer bestehen.
 - **Portionen umrechnen:** Im Rezept mit **−** und **+** neben den Portionen; die Mengen werden sofort umgerechnet. **Einplanen** und **Einkaufsliste** übernehmen die angezeigten Portionen, das Rezept selbst bleibt unverändert.
-- **Einplanen:** Rezept öffnen → **Einplanen**, Tag (heute bis in zwei Wochen) und Portionen wählen. **Zum Planer** springt danach in die passende Woche.
+- **Einplanen:** Rezept öffnen → **Einplanen**, einen oder mehrere Tage (heute bis in zwei Wochen) antippen und die Portionen pro Tag wählen. **Zum Planer** springt danach in die passende Woche. Mehr zu mehreren Tagen und Meal Prep unter [Planer](#planer).
+- **Kochmodus:** Rezept öffnen → **Kochmodus** neben „Zubereitung“. Zeigt einen Schritt nach dem anderen in großer Schrift, mit **Weiter** und **Zurück**; die Zutaten lassen sich aufklappen. Solange der Kochmodus offen ist, bleibt der Bildschirm an (wenn Browser bzw. App das unterstützen).
+- **Schlagwörter:** Im Editor unter **Schlagwörter** mit Komma getrennt eintragen, z. B. „schnell, vegetarisch“. Ein Rezept bleibt in einer Sammlung, kann aber beliebig viele Schlagwörter haben. In einer Sammlung filtern die Schlagwort-Chips oben; die Suche findet Schlagwörter auch.
 - **Rezept verschieben:** Rezept öffnen → Stift (**Bearbeiten**) → Sammlung ändern.
 - **Rezept löschen:** Rezept öffnen → Stift (**Bearbeiten**) → **Rezept löschen**. Es verschwindet auch aus Planer und Einkaufsliste.
 - **Sortieren und filtern:** In einer Sammlung oben nach **Neueste zuerst**, **A–Z**, **Beste zuerst**, **Zuletzt gekocht** oder **Lange nicht gekocht** sortieren; **Ab 4 Sternen** zeigt nur die Lieblingsrezepte. „Gekocht“ heißt: an einem vergangenen Tag im Planer eingeplant. Die Auswahl bleibt auf dem Gerät gespeichert.
 - **Bewerten:** Rezept öffnen (aus den Sammlungen oder dem Planer) und 1 bis 5 Sterne antippen; nochmal auf denselben Stern tippen entfernt die Bewertung. Die Sterne stehen dann auch auf der Rezeptkarte.
-- **Suche:** Das Suchfeld oben durchsucht alle Rezepte nach Titel und Zutaten, z. B. „Linsen“ oder „Hähnchen“.
+- **Suche:** Das Suchfeld oben durchsucht alle Rezepte nach Titel, Schlagwörtern und Zutaten, z. B. „Linsen“ oder „Hähnchen“.
 
-## Zutaten zusammenführen
+## Zutaten und Vorrat
+
+Reiter **Sammlungen** → **Zutaten und Vorrat**.
+
+**Habe ich immer da** listet deine Vorräte (z. B. Salz, Öl, Pfeffer). Sie kommen nicht von selbst auf die Einkaufsliste, siehe [Einkaufsliste](#einkaufsliste). ✕ entfernt eine Zutat wieder aus dem Vorrat.
+
+### Zutaten zusammenführen
 
 Verschiedene Namen für dieselbe Zutat (z. B. „Knoblauch“ und „Knoblauchzehen“) landen auf der Einkaufsliste in getrennten Zeilen. So führst du sie zusammen:
 
-1. Reiter **Sammlungen** → **Zutaten zusammenführen**. Die Liste zeigt alle Zutaten aus allen Rezepten alphabetisch, mit der Anzahl der Rezepte.
+1. Reiter **Sammlungen** → **Zutaten und Vorrat**. Die Liste zeigt alle Zutaten aus allen Rezepten alphabetisch, mit der Anzahl der Rezepte.
 2. Die gleichen Zutaten anhaken (das Filterfeld hilft, z. B. „zwiebel“).
 3. **N zusammenführen** → neuen Namen wählen (vorausgewählt ist der häufigste) oder **Anderer Name …** → **Zusammenführen**.
 
-Oben stehen **Vorschläge** für Namen, die wahrscheinlich dieselbe Zutat meinen (z. B. „Zwiebel“ und „Zwiebeln“, „Knoblauch“ und „Knoblauchzehen“). **Zusammenführen** öffnet direkt den Dialog dazu, ✕ blendet einen unpassenden Vorschlag auf diesem Gerät aus.
+Oben stehen **Vorschläge** für Namen, die wahrscheinlich dieselbe Zutat meinen (z. B. „Zwiebel“ und „Zwiebeln“, „Knoblauch“ und „Knoblauchzehen“, „Möhre“ und „Karotte“). **Zusammenführen** öffnet direkt den Dialog dazu, ✕ blendet einen unpassenden Vorschlag auf diesem Gerät aus.
 
 Ist nur eine Zutat angehakt, wird sie umbenannt. Die Änderung gilt für alle Rezepte und die Einkaufsliste und lässt sich nicht rückgängig machen. Varianten wie „Schmelzkäse light“ → „Schmelzkäse“ bleiben als Hinweis („light“) an der Zutat erhalten.
 
@@ -79,18 +90,25 @@ Ist nur eine Zutat angehakt, wird sie umbenannt. Die Änderung gilt für alle Re
 - **Foto:** Rezept öffnen → Stift (**Bearbeiten**) → **Foto wählen** (Kamera oder Galerie) und **Speichern**. Ersetzt auch das importierte Bild; **Entfernen** löscht es.
 - **Korrigieren:** Rezept öffnen → Stift (**Bearbeiten**). Nennt ein importiertes Rezept keine Portionen, nimmt der Essensplaner 2 an und zeigt **Portionen geschätzt**, bis das Rezept einmal im Editor gespeichert wurde. So lassen sich auch Fehler beim Import beheben, z. B. falsche Mengen, Einheiten, Kategorien oder Portionen.
 
-Je Zutat gibt es Menge, Einheit, Name, Kategorie und einen optionalen Hinweis. Mengen dürfen mit Komma oder als Bruch eingegeben werden (`1,5` oder `1/2`). Die Zubereitung steht in einem Textfeld, ein Schritt pro Zeile. Ist ein bearbeitetes Rezept auf der Einkaufsliste, wird die Liste automatisch angepasst.
+Je Zutat gibt es Menge, Einheit, Name, Kategorie, eine optionale **Sorte** (zählt beim Einkauf und steht auf der Einkaufsliste, z. B. „light“ oder „Bio“) und eine optionale **Zubereitung** (steht nur im Rezept, z. B. „gewürfelt“). Mengen dürfen mit Komma oder als Bruch eingegeben werden (`1,5` oder `1/2`). Die Zubereitung steht in einem Textfeld, ein Schritt pro Zeile. Ist ein bearbeitetes Rezept auf der Einkaufsliste, wird die Liste automatisch angepasst.
 
 Für längere Rezepte geht es oft schneller, den Text in das Textfeld beim Import einzufügen und mit **Importieren** auslesen zu lassen.
 
+## Planer
+
+- **+** an einem Tag plant ein Rezept ein. Weitere Tage lassen sich gleich mit antippen: das Rezept steht dann an jedem dieser Tage im Plan und wird für jeden Tag eingekauft.
+- **Meal Prep:** Sind mehrere Tage gewählt, einmal kochen und an den anderen Tagen die Reste essen: **Meal Prep** ankreuzen. Am ersten Tag steht das Rezept mit den Portionen für alle Tage („Meal Prep“), an den anderen Tagen „Reste vom …“. Eingekauft wird nur für den Kochtag.
+- **⋮** an einem Gericht: auf einen anderen Tag verschieben, Portionen ändern oder **Entfernen**; **Rückgängig** im Hinweis unten holt ein entferntes Gericht zurück.
+- **Was kochen wir?** schlägt gut bewertete Rezepte vor, die länger nicht dran waren (nicht in dieser Woche geplant und nicht in den letzten zwei Wochen gekocht). Antippen plant das Rezept ein.
+- **Vorwoche übernehmen** erscheint in einer leeren Woche und kopiert alle Gerichte der Woche davor (mit **Rückgängig**).
+
 ## Einkaufsliste
 
-- **Einkaufsliste / Auf der Liste** an einem Gericht im Planer setzt es auf die Einkaufsliste oder nimmt es wieder herunter.
-- **✕** an einem Gericht nimmt es aus dem Plan; **Rückgängig** im Hinweis unten holt es zurück.
-- **Woche auf die Einkaufsliste** fügt alle Gerichte der angezeigten Woche hinzu, in der aktuellen Woche ab heute.
-- In einem Rezept aus den **Sammlungen** setzt **Einkaufsliste** das Rezept ohne Planung auf die Liste.
-- **Für N Rezepte** oben in der Liste zeigt, welche Rezepte enthalten sind. Mit **−** und **+** ändert man die Portionen, für die eingekauft wird (der Planer behält seine Portionen); mit ✕ wird ein Rezept wieder entfernt.
-- Hinweise aus den Rezepten stehen klein unter dem Artikel, z. B. „light“ unter Schmelzkäse.
+- **Einkaufsliste** an einem Gericht im Planer bzw. in einem Rezept aus den **Sammlungen** öffnet zuerst **Was brauchst du?**: alle Zutaten mit Mengen. Was du noch da hast, abwählen; nur die angehakten Zutaten kommen auf die Liste. **Auf der Liste** am Gericht nimmt es wieder herunter.
+- **Habe ich immer da** (Kühlschrank-Symbol in diesem Dialog) merkt sich eine Zutat als Vorrat, z. B. Salz oder Öl: Sie ist künftig von selbst abgewählt. Die Liste zeigt dann „Vorrat prüfen: Salz, Öl“, damit eine fast leere Flasche auffällt.
+- **Woche auf die Einkaufsliste** fügt alle Gerichte der angezeigten Woche hinzu, in der aktuellen Woche ab heute; Vorräte und Reste-Tage bleiben weg.
+- **Für N Rezepte** oben in der Liste zeigt, welche Rezepte enthalten sind. Antippen des Rezepts („Zutaten auswählen“) ändert nachträglich, welche Zutaten weggelassen werden. Mit **−** und **+** ändert man die Portionen, für die eingekauft wird (der Planer behält seine Portionen); mit ✕ wird ein Rezept wieder entfernt.
+- Sorten aus den Rezepten stehen klein unter dem Artikel, z. B. „light“ unter Schmelzkäse.
 
 Mengen werden auf die Portionen umgerechnet und gleiche Zutaten zusammengefasst. Dieselbe Zutat in verschiedenen Einheiten steht in einer Zeile, z. B. „Butter 50 g + 2 EL“; ein Haken hakt alles ab. Abgehakte Einträge bleiben abgehakt, außer ein neu hinzugefügtes Rezept braucht mehr davon. Der Papierkorb bei **Erledigt** räumt abgehakte Einträge weg, **Liste leeren** entfernt alles. Von Hand hinzugefügte Artikel bleiben erhalten, bis sie abgehakt und weggeräumt werden.
 
@@ -121,3 +139,5 @@ Der Essensplaner übernimmt Farben und Hell-/Dunkelmodus des in Home Assistant e
 ## Daten
 
 Rezepte, Plan und Liste liegen im Add-on-Datenordner und sind in Home-Assistant-Backups enthalten. Bevor ein Update die Datenbank umbaut, legt das Add-on daneben eine Kopie an (`meal_planner.db.before-vN.bak`).
+
+**Sichern und wiederherstellen** (unten in den Sammlungen) lädt alle Rezepte mit Fotos, Bewertungen und Schlagwörtern als eine Datei herunter, z. B. für einen Umzug auf eine andere Home-Assistant-Installation. **Aus Datei wiederherstellen** fügt die Rezepte einer solchen Datei hinzu; Rezepte, die es schon gibt (gleicher Titel und Link), werden übersprungen, nichts wird überschrieben. Plan und Einkaufsliste sind nicht in der Datei.
