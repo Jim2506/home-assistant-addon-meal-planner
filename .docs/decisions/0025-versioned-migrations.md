@@ -2,7 +2,7 @@
 
 - **Status:** accepted
 - **Date:** 2026-12-18
-- **Supersedes:** the `ensure_column()`-only approach described in [0005](0005-tech-stack.md) and `CLAUDE.md`
+- **Supersedes:** the `ensure_column()`-only schema changes used since [0007](0007-per-recipe-shopping-list.md) (also [0017](0017-recipe-rating.md))
 
 ## Context
 
