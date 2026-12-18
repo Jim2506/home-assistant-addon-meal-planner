@@ -197,6 +197,10 @@ label.row { cursor: pointer; }
 a.chip, button.chip { color: var(--primary-color); }
 button.chip { margin-top: 6px; }
 .chip.on { background: var(--tint); border-color: transparent; color: var(--primary-color); }
+.chip.stepper { padding: 0 2px 0 8px; gap: 0; color: var(--primary-text-color); }
+.chip.stepper > .i { margin-right: 2px; }
+.chip.stepper .icon-btn { width: 32px; height: 32px; color: var(--primary-color); }
+.chip.stepper .icon-btn:disabled { color: var(--disabled-text-color); }
 .chip.warn { color: var(--warning-color); border-color: color-mix(in srgb, var(--warning-color) 50%, transparent); padding-left: 12px; }
 button.chip.warn { margin-top: 0; }
 dialog label .hint { display: block; margin-top: -2px; color: var(--warning-color); font-size: 12px; }

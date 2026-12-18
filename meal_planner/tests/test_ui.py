@@ -703,3 +703,28 @@ def test_ingredient_suggestions(open_page, client):
     pg.click("text=Zutaten zusammenführen")
     expect(pg.locator("#il .row").first).to_be_visible()
     expect(suggestion).to_have_count(0)  # dismissed stays dismissed on this device
+
+
+def test_scale_servings_in_recipe_view(open_page, client):
+    seed_recipe(client, "Linsensuppe", collection="Mittag", servings=2)  # 500 g Kartoffeln, 200 ml Sahne
+    pg = open_page()
+    pg.locator(".tile", has_text="Mittag").click()
+    pg.locator(".card").click()
+    amounts = pg.locator("#ri .amt")
+    expect(amounts).to_have_text(["500 g", "", "200 ml"])
+    pg.click("dialog [aria-label='Mehr Portionen']")
+    pg.click("dialog [aria-label='Mehr Portionen']")
+    expect(pg.locator("#rs")).to_have_text("4 Portionen")
+    expect(amounts).to_have_text(["1 kg", "", "400 ml"])
+
+    pg.click("dialog >> text=Einplanen")
+    expect(pg.locator("#ps")).to_have_value("4")
+    pg.click("dialog >> text=Zurück")
+    expect(pg.locator("#rs")).to_have_text("4 Portionen")  # kept
+
+    pg.click("dialog button >> text=Einkaufsliste")
+    expect(pg.locator("#toast")).to_contain_text("Auf der Einkaufsliste")
+    assert client.get("/api/shopping").json()["recipes"][0]["servings"] == 4
+
+    pg.locator(".stars button").nth(2).click()  # re-render after rating keeps the scaled view
+    expect(pg.locator("#rs")).to_have_text("4 Portionen")

@@ -53,6 +53,7 @@ Die App startet im Reiter **Sammlungen**. Er zeigt alle Sammlungen als Kacheln m
 - **Neue Sammlung:** Kachel **Sammlung erstellen**, oder beim Import bzw. im Rezept unter **Sammlung** den Eintrag **+ Neue Sammlung …** wählen und einen Namen eingeben. Gibt es den Namen schon (Groß- und Kleinschreibung egal), landet das Rezept in der bestehenden Sammlung.
 - **Sammlung wählen:** Beim Import ist die gerade geöffnete Sammlung vorausgewählt; die Liste zeigt alle Sammlungen.
 - **Umbenennen oder löschen:** Sammlung öffnen → **⋮** (oben rechts). Beim Löschen wandern die Rezepte nach „Unsortiert“; „Unsortiert“ selbst bleibt immer bestehen.
+- **Portionen umrechnen:** Im Rezept mit **−** und **+** neben den Portionen; die Mengen werden sofort umgerechnet. **Einplanen** und **Einkaufsliste** übernehmen die angezeigten Portionen, das Rezept selbst bleibt unverändert.
 - **Einplanen:** Rezept öffnen → **Einplanen**, Tag (heute bis in zwei Wochen) und Portionen wählen. **Zum Planer** springt danach in die passende Woche.
 - **Rezept verschieben:** Rezept öffnen → Stift (**Bearbeiten**) → Sammlung ändern.
 - **Rezept löschen:** Rezept öffnen → Stift (**Bearbeiten**) → **Rezept löschen**. Es verschwindet auch aus Planer und Einkaufsliste.

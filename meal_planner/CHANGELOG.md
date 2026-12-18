@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.0
+
+- Recipe view: change the servings with − and + to recalculate the amounts; "Einplanen" and "Einkaufsliste" take the servings shown.
+
 ## 0.16.0
 
 - "Zutaten zusammenführen" suggests names that probably mean the same ingredient, e.g. "Zwiebel" and "Zwiebeln" or "Knoblauch" and "Knoblauchzehen"; merge with one tap or hide the suggestion.
