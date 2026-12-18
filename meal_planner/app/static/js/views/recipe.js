@@ -8,9 +8,20 @@ import { NEW_COLLECTION_MISSING, collectionPicker, currentCollection, pickedColl
 // --- Detail -------------------------------------------------------------------------------
 // Opened from the planner (data-servings set), amounts are scaled to the planned servings and
 // the plan/list actions are left out (the planner card has them).
-async function showRecipe(id, servings) {
-  const r = await api('recipes/' + id);
+// The − / + stepper scales the amounts for this view only; Einplanen / Einkaufsliste take the
+// servings shown.
+let shown = null; // { r, servings } of the open recipe
+
+const ingredientList = (r, servings) => {
   const factor = servings && r.servings ? servings / r.servings : 1;
+  return r.ingredients.map((i) => html`
+    <li><span class="amt">${i.amount == null ? '' : fmt(i.amount * factor, i.unit)}</span>
+      <span>${i.name}${i.note ? html` <small>${i.note}</small>` : ''}</span></li>`);
+};
+
+async function showRecipe(id, servings, view = servings) {
+  const r = await api('recipes/' + id);
+  shown = { r, servings: view || r.servings };
   const source = /^https?:\/\//.test(r.source_url || '')
     ? html`<a class="chip" href="${r.source_url}" target="_blank" rel="noopener">${icon('external')}Original</a>` : '';
   openDialog(html`
@@ -21,7 +32,14 @@ async function showRecipe(id, servings) {
     </div>
     <h3 tabindex="-1" autofocus>${r.title}</h3>
     <div class="chips">
-      <span class="chip">${icon('people')}${servings || r.servings} Portionen</span>
+      <span class="chip stepper" role="group" aria-label="Portionen">
+        ${icon('people')}
+        <button class="icon-btn" data-act="scaleRecipe" data-delta="-1" title="Weniger Portionen" aria-label="Weniger Portionen"
+          ${shown.servings <= 1 ? html`disabled` : ''}>${icon('minus')}</button>
+        <span id="rs">${shown.servings} Portionen</span>
+        <button class="icon-btn" data-act="scaleRecipe" data-delta="1" title="Mehr Portionen" aria-label="Mehr Portionen"
+          ${shown.servings >= 100 ? html`disabled` : ''}>${icon('plus')}</button>
+      </span>
       ${r.servings_guessed && !servings ? html`<button class="chip warn" data-act="editRecipe" data-id="${r.id}"
         title="Das Rezept nennt keine Portionen; angenommen sind ${r.servings}. Im Editor prüfen.">Portionen geschätzt</button>` : ''}
       <span class="chip">${icon('folder')}${r.collection}</span>
@@ -29,17 +47,26 @@ async function showRecipe(id, servings) {
     </div>
     ${stars(r, servings)}
     <h4>Zutaten</h4>
-    <ul class="ingredients">${r.ingredients.map((i) => html`
-      <li><span class="amt">${i.amount == null ? '' : fmt(i.amount * factor, i.unit)}</span>
-        <span>${i.name}${i.note ? html` <small>${i.note}</small>` : ''}</span></li>`)}</ul>
+    <ul class="ingredients" id="ri">${ingredientList(r, shown.servings)}</ul>
     ${r.steps.length ? html`<h4>Zubereitung</h4><ol class="steps">${r.steps.map((s) => html`<li>${s}</li>`)}</ol>` : ''}
     ${servings ? '' : html`
       <div class="actions sticky">
         <button class="btn secondary" data-act="listRecipe" data-id="${r.id}">${icon('cartPlus')}Einkaufsliste</button>
-        <button class="btn" data-act="planRecipe" data-id="${r.id}" data-servings="${r.servings}">${icon('plan')}Einplanen</button>
+        <button class="btn" data-act="planRecipe" data-id="${r.id}">${icon('plan')}Einplanen</button>
       </div>`}`);
 }
-on('showRecipe', (el) => showRecipe(+el.dataset.id, +el.dataset.servings || null));
+// data-servings: opened from the planner (planned servings); data-view: servings shown before.
+on('showRecipe', (el) => showRecipe(+el.dataset.id, +el.dataset.servings || null, +el.dataset.view || undefined));
+
+// Only the amounts and the number are redrawn.
+on('scaleRecipe', (el) => {
+  shown.servings = Math.min(100, Math.max(1, shown.servings + +el.dataset.delta));
+  $('#ri').innerHTML = String(ingredientList(shown.r, shown.servings));
+  $('#rs').textContent = `${shown.servings} Portionen`;
+  const [less, more] = el.closest('.stepper').querySelectorAll('button');
+  less.disabled = shown.servings <= 1;
+  more.disabled = shown.servings >= 100;
+});
 
 // Rating: 1-5 stars for the household; tapping the current rating removes it.
 const stars = (r, servings) => html`
@@ -51,13 +78,13 @@ const stars = (r, servings) => html`
 on('rateRecipe', async (el) => {
   const rating = +el.dataset.rating === +el.dataset.current ? null : +el.dataset.rating;
   await api(`recipes/${el.dataset.id}/rating`, 'PUT', { rating });
-  await showRecipe(+el.dataset.id, +el.dataset.servings || null);
+  await showRecipe(+el.dataset.id, +el.dataset.servings || null, shown?.servings);
   return render(); // cards show the rating
 });
 
 // From the collections: put a recipe on the list without planning it.
 on('listRecipe', async (el) => {
-  await api('shopping/recipes', 'POST', { recipe_id: +el.dataset.id });
+  await api('shopping/recipes', 'POST', { recipe_id: +el.dataset.id, servings: shown.servings });
   toast('Auf der Einkaufsliste', { action: 'Ansehen', run: () => { closeDialog(); state.tab = 'shop'; return render(); } });
 });
 
@@ -72,10 +99,10 @@ on('planRecipe', (el) => {
     <h3>Einplanen</h3>
     <div class="two">
       <label>Tag<select id="pd">${days.map((d, i) => html`<option value="${iso(d)}">${prefix[i] || ''}${longDay(d)}</option>`)}</select></label>
-      <label>Portionen<input id="ps" type="number" min="1" max="100" value="${el.dataset.servings}"></label>
+      <label>Portionen<input id="ps" type="number" min="1" max="100" value="${shown.servings}"></label>
     </div>
     <div class="actions">
-      <button class="btn secondary" data-act="showRecipe" data-id="${el.dataset.id}">Zurück</button>
+      <button class="btn secondary" data-act="showRecipe" data-id="${el.dataset.id}" data-view="${shown.servings}">Zurück</button>
       <button class="btn" data-act="savePlannedRecipe" data-id="${el.dataset.id}">${icon('plan')}Einplanen</button>
     </div>`);
 });
