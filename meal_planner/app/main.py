@@ -1,9 +1,11 @@
+import asyncio
 import json
+import logging
 import mimetypes
 import os
 import sqlite3
 from collections import Counter
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from datetime import date, timedelta
 from typing import Annotated, Literal
 from urllib.parse import urlparse
@@ -25,7 +27,9 @@ if OPTS.get("anthropic_api_key"):
     os.environ["ANTHROPIC_API_KEY"] = OPTS["anthropic_api_key"]
 if OPTS.get("model"):
     os.environ["ANTHROPIC_MODEL"] = OPTS["model"]
-from app import importer  # noqa: E402
+from app import importer, share  # noqa: E402
+
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
 # Frontend ES modules must be served as JavaScript; some platforms (Windows registry) map .js to text/plain.
 mimetypes.add_type("text/javascript", ".js")
@@ -214,7 +218,19 @@ class CheckByKeyIn(BaseModel):
     checked: bool
 
 
-app = FastAPI()
+@asynccontextmanager
+async def lifespan(_app):
+    """Inside HA (Supervisor token present): import links shared to HA from the Companion app."""
+    listener = None
+    if token := os.environ.get("SUPERVISOR_TOKEN"):
+        from websockets.asyncio.client import connect
+        listener = asyncio.create_task(share.ShareListener(token, import_and_store, connect).run())
+    yield
+    if listener:
+        listener.cancel()
+
+
+app = FastAPI(lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -301,19 +317,21 @@ def known_ingredient_names():
     return list(best.values())
 
 
-@app.post("/api/recipes/import")
-def import_recipe(b: ImportIn):
-    if not (b.url or b.caption):
-        raise HTTPException(400, "Link oder Beschreibungstext nötig")
+class RecipeImportError(Exception):
+    """Fetching or extracting failed; the message is German and meant for the user."""
+
+
+def import_and_store(url, caption=None, collection=DEFAULT_COLLECTION):
+    """Import a link or pasted text and save the recipe; used by the import dialog and the share listener."""
     try:
         cookies, note = instagram_login(OPTS)
-        r = importer.import_one(b.url, b.caption, cookies, cookie_note=note, known_names=known_ingredient_names())
-    except Exception as e:
-        raise HTTPException(422, str(e))
+        r = importer.import_one(url, caption, cookies, cookie_note=note, known_names=known_ingredient_names())
+    except Exception as e:  # any fetch/LLM failure; importer messages are German
+        raise RecipeImportError(str(e)) from e
     with tx() as c:
         rid = run(
             c, "INSERT INTO recipes(title,servings,collection,source_url,ingredients,steps) VALUES(?,?,?,?,?,?)",
-            r["title"], r["servings"] or 2, ensure_collection(c, b.collection), b.url,
+            r["title"], r["servings"] or 2, ensure_collection(c, collection), url,
             json.dumps(r["ingredients"], ensure_ascii=False), json.dumps(r["steps"], ensure_ascii=False),
         )
     if r.get("thumbnail"):  # Instagram image URLs expire, so store a local copy
@@ -325,6 +343,16 @@ def import_recipe(b: ImportIn):
         except Exception:
             pass
     return {"id": rid, "title": r["title"]}
+
+
+@app.post("/api/recipes/import")
+def import_recipe(b: ImportIn):
+    if not (b.url or b.caption):
+        raise HTTPException(400, "Link oder Beschreibungstext nötig")
+    try:
+        return import_and_store(b.url, b.caption, b.collection)
+    except RecipeImportError as e:
+        raise HTTPException(422, str(e))
 
 
 @app.get("/api/recipes/{rid}")

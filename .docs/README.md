@@ -20,6 +20,7 @@
   - [0015: Consistent ingredient names and grouped shopping rows](decisions/0015-ingredient-names.md)
   - [0016: Merge ingredients across recipes](decisions/0016-merge-ingredients.md)
   - [0017: Recipe rating](decisions/0017-recipe-rating.md)
+  - [0018: Import links shared to Home Assistant](decisions/0018-share-import.md)
 
 ## Origin
 
