@@ -334,7 +334,10 @@ def parse_recipe(r):
 
 @app.get("/api/recipes")
 def recipes():
-    return [parse_recipe(r) for r in q("SELECT * FROM recipes ORDER BY id DESC")]
+    """Newest first. last_cooked: the latest planned day up to today (None: never planned so far)."""
+    return [parse_recipe(r) for r in q(
+        "SELECT r.*, (SELECT MAX(p.day) FROM plan p WHERE p.recipe_id=r.id AND p.day<=?) last_cooked "
+        "FROM recipes r ORDER BY r.id DESC", date.today().isoformat())]
 
 
 def recipe_values(b: RecipeIn, collection):

@@ -55,9 +55,64 @@ const addRecipeButton = () => html`<button class="btn block" data-act="importDia
 // Read-only stars on cards; the detail view has the clickable ones.
 export const ratingStars = (n) => html`<span class="rating" role="img" aria-label="${n} von 5 Sternen">${Array.from({ length: n }, () => icon('star'))}</span>`;
 
+// --- Sorting and filtering a collection (remembered on this device) ------------------------
+const SORTS = {
+  new: { label: 'Neueste zuerst', compare: (a, b) => b.id - a.id },
+  az: { label: 'A–Z', compare: (a, b) => a.title.localeCompare(b.title, 'de', { sensitivity: 'base' }) },
+  rating: { label: 'Beste zuerst', compare: (a, b) => (b.rating || 0) - (a.rating || 0) || b.id - a.id },
+  // Never cooked last in both directions: "lange nicht gekocht" is about dishes we know.
+  cooked: { label: 'Zuletzt gekocht', compare: (a, b) => byCooked(a, b, -1) },
+  long: { label: 'Lange nicht gekocht', compare: (a, b) => byCooked(a, b, 1) },
+};
+function byCooked(a, b, direction) {
+  if (!a.last_cooked || !b.last_cooked) return !a.last_cooked - !b.last_cooked || b.id - a.id;
+  return direction * a.last_cooked.localeCompare(b.last_cooked);
+}
+const stored = (key, fallback) => {
+  try {
+    return localStorage.getItem(key) ?? fallback;
+  } catch {
+    return fallback;
+  }
+};
+const store = (key, value) => {
+  try {
+    localStorage.setItem(key, value);
+  } catch { /* private mode: not remembered */ }
+};
+let sort = SORTS[stored('recipeSort')] ? stored('recipeSort') : 'new';
+let topRated = stored('recipeTopRated') === '1';
+const TOP_RATING = 4;
+
+const sortBar = () => html`
+  <div class="sortbar">
+    <label class="chip select">${icon('sort')}<select data-change="sortRecipes" aria-label="Sortierung">
+      ${Object.entries(SORTS).map(([key, s]) => html`<option value="${key}" ${key === sort ? html`selected` : ''}>${s.label}</option>`)}
+    </select></label>
+    <button class="chip ${topRated ? 'on' : ''}" data-act="toggleTopRated" aria-pressed="${topRated ? 'true' : 'false'}">${icon('star')}Ab ${TOP_RATING} Sternen</button>
+  </div>`;
+on('sortRecipes', (el) => {
+  sort = el.value;
+  store('recipeSort', sort);
+  return render();
+});
+on('toggleTopRated', () => {
+  topRated = !topRated;
+  store('recipeTopRated', topRated ? '1' : '0');
+  return render();
+});
+
+const daysAgo = (day) => Math.round((Date.now() - new Date(day + 'T12:00')) / 86400000);
+const cookedText = (r) => {
+  if (!r.last_cooked) return 'noch nie gekocht';
+  const d = daysAgo(r.last_cooked);
+  return d <= 0 ? 'heute gekocht' : d === 1 ? 'gestern gekocht' : d < 14 ? `vor ${d} Tagen gekocht` : `vor ${Math.round(d / 7)} Wochen gekocht`;
+};
+
 const recipeCard = (r, showCollection) => html`
   <div class="card" data-act="showRecipe" data-id="${r.id}">
-    ${thumb(r.thumbnail, r.title)}<b>${r.title}<small>${r.rating ? html`${ratingStars(r.rating)} · ` : ''}${r.servings} Portionen · ${r.ingredients.length} Zutaten${showCollection ? ' · ' + r.collection : ''}</small></b>
+    ${thumb(r.thumbnail, r.title)}<b>${r.title}<small>${r.rating ? html`${ratingStars(r.rating)} · ` : ''}${
+      sort === 'cooked' || sort === 'long' ? cookedText(r) : `${r.servings} Portionen · ${r.ingredients.length} Zutaten`}${showCollection ? ' · ' + r.collection : ''}</small></b>
   </div>`;
 
 const tile = (c) => html`
@@ -81,7 +136,8 @@ function overview() {
 function collectionView() {
   const all = state.coll === '*';
   const coll = collections.find((c) => c.name === state.coll);
-  const shown = all ? recipes : recipes.filter((r) => r.collection.toLowerCase() === state.coll.toLowerCase());
+  const inCollection = all ? recipes : recipes.filter((r) => r.collection.toLowerCase() === state.coll.toLowerCase());
+  const shown = inCollection.filter((r) => !topRated || (r.rating || 0) >= TOP_RATING).sort(SORTS[sort].compare);
   const editable = !all && state.coll !== DEFAULT_COLLECTION;
   return html`
     <div class="hd">
@@ -89,7 +145,9 @@ function collectionView() {
       <h2>${all ? 'Alle Rezepte' : state.coll}</h2>
       ${editable ? html`<button class="icon-btn" data-act="collectionMenu" data-id="${coll.id}" title="Sammlung bearbeiten" aria-label="Sammlung bearbeiten">${icon('more')}</button>` : ''}
     </div>
-    ${shown.length ? shown.map((r) => recipeCard(r, all)) : html`<p class="empty">Noch keine Rezepte in dieser Sammlung.</p>`}
+    ${inCollection.length > 1 ? sortBar() : ''}
+    ${shown.length ? shown.map((r) => recipeCard(r, all))
+      : html`<p class="empty">${inCollection.length ? `Keine Rezepte mit ${TOP_RATING} oder 5 Sternen.` : 'Noch keine Rezepte in dieser Sammlung.'}</p>`}
     ${addRecipeButton()}`;
 }
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.0
+
+- Sort a collection by newest, A–Z, best rated, last cooked or "Lange nicht gekocht", and filter to recipes with 4 or 5 stars. The choice is remembered on the device.
+
 ## 0.13.0
 
 - Add your own photo to a recipe in the editor (camera or gallery), or replace or remove the imported picture.

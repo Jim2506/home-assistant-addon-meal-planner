@@ -644,3 +644,14 @@ def test_editor_save_keeps_own_photo(client, make_recipe):
     url = client.put(f"/api/recipes/{rid}/photo", content=JPEG, headers={"Content-Type": "image/jpeg"}).json()["thumbnail"]
     client.put(f"/api/recipes/{rid}", json={"title": "Suppe 2", "servings": 2, "collection": "Unsortiert", "ingredients": [], "steps": []})
     assert client.get(f"/api/recipes/{rid}").json()["thumbnail"] == url
+
+
+def test_recipes_carry_last_cooked_day(client, make_recipe):
+    soup, salad, cake = make_recipe("Suppe"), make_recipe("Salat"), make_recipe("Kuchen")
+    plan(client, soup, TODAY - timedelta(days=10))
+    plan(client, soup, TODAY - timedelta(days=3))
+    plan(client, soup, TODAY + timedelta(days=2))  # planned, not cooked yet
+    plan(client, salad, TODAY)
+    plan(client, cake, TODAY + timedelta(days=1))
+    last = {r["title"]: r["last_cooked"] for r in client.get("/api/recipes").json()}
+    assert last == {"Suppe": (TODAY - timedelta(days=3)).isoformat(), "Salat": TODAY.isoformat(), "Kuchen": None}
