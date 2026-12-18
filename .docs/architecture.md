@@ -85,11 +85,13 @@ ES modules under `app/static/`, no build step ([0012](decisions/0012-frontend-mo
 
 ```
 index.html                 shell: #app, nav, <dialog>, loads css/app.css and js/app.js
-css/app.css
-js/app.js                  entry: imports the views, installs actions, starts shopping sync, renders
+css/app.css                styles on HA's theme variables, light/dark fallbacks (0019)
+js/app.js                  entry: follows the HA theme, imports the views, installs actions, starts shopping sync, renders
 js/core.js                 state, render()/registerView(), openDialog()/closeDialog(), on() + action dispatcher
 js/api.js                  fetch wrapper: relative URLs, 8 s timeout, e.offline for connection problems
 js/format.js               esc(), html`` (auto-escaping), raw(), dates, amounts, parseAmount()
+js/icons.js                Material Design Icons used by the app: icon(name) → inline SVG
+js/theme.js                copies HA's theme variables from the parent page, sets data-theme dark/light
 js/shopping-store.js       offline cache + queue for the shopping list (no DOM)
 js/views/collections.js    Sammlungen tab (start tab): grid, collection view, search, collection dialogs
 js/views/planner.js        Planer tab
@@ -98,7 +100,7 @@ js/views/ingredients.js    Zutaten page (from Sammlungen): merge/rename ingredie
 js/views/shopping.js       Einkaufsliste tab, polling
 ```
 
-Markup declares behaviour with `data-act` (click), `data-change`, `data-input`, `data-enter`, `data-toggle`; arguments in `data-*`; handlers registered with `on(name, (el, event) => …)`. Views return `html` templates; `render()` puts the current tab's view into `#app`; when renders overlap, only the latest one is shown. Three tabs, the app starts on the first: Sammlungen (grid of collection tiles with collage, search over titles and ingredients, collection view with rename/delete; recipe dialog can plan the recipe on one of the next 14 days, put it on the list or open the editor; import dialog offers manual entry; import and editor pick the collection from a dropdown of all collections with "+ Neue Sammlung …"), Planer (🛒 per meal toggles it on the list, "Woche auf die Einkaufsliste"), Einkaufsliste (collapsible "Für N Rezepte", "Liste leeren"). Full re-render via `innerHTML` after each action; all dynamic text goes through the escaping `html` tag. The shopping tab renders from a `localStorage` cache plus a persistent queue of pending changes (check, add, clear checked), so it works through dead spots ([0010](decisions/0010-offline-shopping-list.md)). It syncs (flush queue, then fetch) every 5 s, on returning to the app and on the `online` event, and re-renders only on change, not while typing or while a dialog is open. Requests time out after 8 s, the recipe import after 5 min; connection problems raise errors with `offline=true`.
+Markup declares behaviour with `data-act` (click), `data-change`, `data-input`, `data-enter`, `data-toggle`; arguments in `data-*`; handlers registered with `on(name, (el, event) => …)`. Views return `html` templates; `render()` puts the current tab's view into `#app`; when renders overlap, only the latest one is shown. Three tabs, the app starts on the first: Sammlungen (grid of collection tiles with collage, search over titles and ingredients, collection view with rename/delete; recipe dialog can plan the recipe on one of the next 14 days, put it on the list or open the editor; import dialog offers manual entry; import and editor pick the collection from a dropdown of all collections with "+ Neue Sammlung …"), Planer (cart button per meal toggles it on the list, "Woche auf die Einkaufsliste"), Einkaufsliste (collapsible "Für N Rezepte", "Liste leeren"). Look: HA theme colors, Material Design Icons, button types `.btn`/`.btn.secondary`/`.icon-btn` ([0019](decisions/0019-visual-system.md)). Full re-render via `innerHTML` after each action; all dynamic text goes through the escaping `html` tag. The shopping tab renders from a `localStorage` cache plus a persistent queue of pending changes (check, add, clear checked), so it works through dead spots ([0010](decisions/0010-offline-shopping-list.md)). It syncs (flush queue, then fetch) every 5 s, on returning to the app and on the `online` event, and re-renders only on change, not while typing or while a dialog is open. Requests time out after 8 s, the recipe import after 5 min; connection problems raise errors with `offline=true`.
 
 ## Import pipeline
 
@@ -106,4 +108,4 @@ Markup declares behaviour with `data-act` (click), `data-change`, `data-input`, 
 
 ## Tests
 
-`meal_planner/tests/`, run with `pytest` from `meal_planner/`. `conftest.py` gives every test a fresh SQLite file and blocks network and LLM calls; tests stub what they need. `test_frontend.py` checks the frontend statically (served types, imports, action handlers). Opt-in: `pytest -m ui` runs browser tests (Playwright, app in a background thread), `pytest -m live` runs tests against the real Anthropic API. CI (`.github/workflows/tests.yml`) runs the offline suite and the browser tests (Playwright Chromium) on every push and pull request; live tests never run in CI.
+`meal_planner/tests/`, run with `pytest` from `meal_planner/`. `conftest.py` gives every test a fresh SQLite file and blocks network and LLM calls; tests stub what they need. `test_frontend.py` checks the frontend statically (served types, imports, action handlers, icon names). Opt-in: `pytest -m ui` runs browser tests (Playwright, app in a background thread), `pytest -m live` runs tests against the real Anthropic API. CI (`.github/workflows/tests.yml`) runs the offline suite and the browser tests (Playwright Chromium) on every push and pull request; live tests never run in CI.

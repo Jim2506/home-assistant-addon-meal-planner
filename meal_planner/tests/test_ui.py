@@ -89,7 +89,7 @@ def row(page, name):
 def test_manual_recipe_create_edit_and_validation(open_page):
     pg = open_page()
     pg.click("nav >> text=Sammlungen")
-    pg.click("text=+ Rezept hinzufügen")
+    pg.click("button >> text=Rezept hinzufügen")
     pg.click("dialog >> text=Manuell eingeben")
     pg.fill("#et", "Testsuppe")
     pg.fill("#es", "3")
@@ -103,11 +103,11 @@ def test_manual_recipe_create_edit_and_validation(open_page):
     first.locator(".iu").select_option("kg")
     first.locator(".in").fill("Kartoffeln")
     first.locator(".ic").select_option("Obst & Gemüse")
-    pg.click("dialog >> text=+ Zutat")
+    pg.click("dialog >> text=Zutat hinzufügen")
     second = pg.locator("#ei .ing").nth(1)
     second.locator(".in").fill("Salz")
     second.locator(".io").fill("nach Geschmack")
-    pg.click("dialog >> text=+ Zutat")  # empty row is ignored
+    pg.click("dialog >> text=Zutat hinzufügen")  # empty row is ignored
     pg.fill("#ez", "Schälen\n\nKochen")
     pg.click("dialog >> text=Speichern")
 
@@ -142,7 +142,7 @@ def test_slow_import_is_not_cut_off(open_page, monkeypatch):
     monkeypatch.setattr(importer, "import_one", slow_import)
     pg = open_page()
     pg.click("nav >> text=Sammlungen")
-    pg.click("text=+ Rezept hinzufügen")
+    pg.click("button >> text=Rezept hinzufügen")
     pg.fill("#u", "https://www.instagram.com/p/abc/")
     pg.click("#ib")
     expect(pg.locator("#m")).to_contain_text("Importiere")
@@ -200,7 +200,7 @@ def test_collection_dropdowns_offer_all_collections(open_page, client, monkeypat
         "ingredients": [{"name": n, "amount": 1, "unit": "Stk.", "category": "Sonstiges"} for n in "ABC"]})
     pg = open_page()
     pg.locator(".tile", has_text="Mittag").click()
-    pg.click("text=+ Rezept hinzufügen")
+    pg.click("button >> text=Rezept hinzufügen")
     expect(pg.locator("#k option")).to_have_text(["Unsortiert", "Mittag", "Abends", "+ Neue Sammlung …"])
     expect(pg.locator("#k")).to_have_value("Mittag")  # the open collection
     expect(pg.locator("#k-new")).to_be_hidden()
@@ -216,7 +216,7 @@ def test_collection_dropdowns_offer_all_collections(open_page, client, monkeypat
     assert [r["collection"] for r in client.get("/api/recipes").json() if r["title"] == "Salat"] == ["Salate"]
 
     # Editor: move an existing recipe to another existing collection.
-    pg.click("text=‹")
+    pg.click("[aria-label=Zurück]")
     pg.locator(".tile", has_text="Abends").click()
     pg.locator(".card", has_text="Flammkuchen").click()
     pg.click("dialog >> text=Bearbeiten")
@@ -233,7 +233,7 @@ def test_plan_cart_toggle_and_shopping_list(open_page, client):
     seed_recipe(client)
     pg = open_page()
     pg.click("nav >> text=Planer")
-    pg.locator("button.add", has_text="+").first.click()
+    pg.locator("[data-act=planDialog]").first.click()
     pg.click("dialog >> text=Speichern")
     expect(pg.locator(".cart.on")).to_have_count(0)
     pg.locator(".cart").first.click()
@@ -251,7 +251,7 @@ def test_plan_cart_toggle_and_shopping_list(open_page, client):
     pg.locator("details summary").click()
     pg.locator("details button").click()
     expect(pg.locator("details")).to_have_count(0)
-    expect(pg.locator("label.row span:first-child")).to_have_text(["Kaffee"])
+    expect(pg.locator("label.row span:not(.q)")).to_have_text(["Kaffee"])
 
 
 def test_same_name_different_units_is_one_row(open_page, client):
@@ -305,7 +305,7 @@ def test_offline_changes_are_queued_and_synced(open_page, client):
     a.fill("#n", "Brot")
     a.press("#n", "Enter")
     expect(a.locator(".off")).to_contain_text("2 Änderungen")
-    expect(row(a, "Brot")).to_contain_text("⏳")
+    expect(row(a, "Brot").locator(".pending")).to_have_count(1)
     assert server() == {"Kartoffeln": 0, "Sahne": 0, "Salz": 0}
 
     row(b, "Salz").locator("input").check()  # second phone, online
@@ -321,7 +321,7 @@ def test_offline_changes_are_queued_and_synced(open_page, client):
     ctx_a.set_offline(False)
     a2 = open_page(ctx_a)
     a2.click("nav >> text=Einkaufsliste")
-    expect(row(a2, "Brot")).not_to_contain_text("⏳")
+    expect(row(a2, "Brot").locator(".pending")).to_have_count(0)
     expect(a2.locator(".off")).to_have_count(0)
     assert server() == {"Kartoffeln": 1, "Sahne": 0, "Salz": 1, "Brot": 0}
     expect(row(b, "Brot")).to_have_count(1, timeout=8000)  # picked up by polling
@@ -348,13 +348,13 @@ def test_collections_grid_search_rename_delete(open_page, client):
     pg.locator(".tile", has_text="Mittag").click()
     expect(pg.locator("#app h2")).to_have_text("Mittag")
     expect(pg.locator(".card")).to_have_count(2)
-    pg.click("text=⋯")
+    pg.click("[aria-label='Sammlung bearbeiten']")
     pg.click("dialog >> text=Umbenennen")
     pg.fill("#cn", "Mittagessen")
     pg.press("#cn", "Enter")
     expect(pg.locator("#app h2")).to_have_text("Mittagessen")
 
-    pg.click("text=‹")
+    pg.click("[aria-label=Zurück]")
     pg.click("text=Sammlung erstellen")
     pg.fill("#cn", "abends")
     pg.click("dialog >> text=Speichern")
@@ -362,13 +362,13 @@ def test_collections_grid_search_rename_delete(open_page, client):
     pg.fill("#cn", "Frühstück")
     pg.click("dialog >> text=Speichern")
     expect(pg.locator("#app h2")).to_have_text("Frühstück")
-    pg.click("text=+ Rezept hinzufügen")
+    pg.click("button >> text=Rezept hinzufügen")
     expect(pg.locator("#k")).to_have_value("Frühstück")
     pg.click("dialog >> text=Abbrechen")
 
-    pg.click("text=‹")
+    pg.click("[aria-label=Zurück]")
     pg.locator(".tile", has_text="Abends").click()
-    pg.click("text=⋯")
+    pg.click("[aria-label='Sammlung bearbeiten']")
     pg.click("dialog >> text=Löschen")
     expect(pg.locator(".tile b")).to_have_text(["Alle Rezepte", "Unsortiert", "Mittagessen", "Frühstück"])
     assert pg.dialogs == ["Sammlung „Abends“ löschen? 1 Rezept wird nach „Unsortiert“ verschoben."]
@@ -396,7 +396,7 @@ def test_merge_and_rename_ingredients(open_page, client):
     assert pg.evaluate("document.activeElement.id") == "iq"
     for name in ("Knoblauch", "Knoblauchzehen"):
         pg.locator("#il .row", has_text=name).first.locator("input").check()
-    expect(pg.locator("#ia button").first).to_have_text("2 zusammenführen")
+    expect(pg.locator("#ia button").last).to_have_text("2 zusammenführen")
     pg.click("#ia >> text=2 zusammenführen")
     expect(pg.locator("#mt")).to_have_value("Knoblauch")  # most used is the default
     pg.click("dialog button >> text=Zusammenführen")
@@ -417,7 +417,7 @@ def test_merge_and_rename_ingredients(open_page, client):
     pg.click("dialog >> text=OK")
     assert names() == ["Frühlingszwiebel", "Ingwer", "Knoblauch"]
 
-    pg.click("text=‹")
+    pg.click("[aria-label=Zurück]")
     expect(pg.locator("#app h2")).to_have_text("Sammlungen")
 
 
@@ -452,7 +452,8 @@ def test_rate_recipe_in_detail_and_see_it_on_the_card(open_page, client):
     pg.locator(".stars button").nth(3).click()
     expect(pg.locator(".stars button.on")).to_have_count(4)
     assert rating() == 4
-    expect(pg.locator(".card .rating")).to_have_text("★★★★")
+    expect(pg.locator(".card .rating")).to_have_attribute("aria-label", "4 von 5 Sternen")
+    expect(pg.locator(".card .rating svg")).to_have_count(4)
 
     pg.locator(".stars button").nth(1).click()
     expect(pg.locator(".stars button.on")).to_have_count(2)
@@ -473,3 +474,39 @@ def test_rate_recipe_from_the_planner(open_page, client):
     expect(pg.locator(".stars button.on")).to_have_count(5)
     expect(pg.locator("dialog small").first).to_contain_text("4 Portionen")  # still the planned servings
     assert client.get(f"/api/recipes/{rid}").json()["rating"] == 5
+
+
+# --- Home Assistant theme (decision 0019) ---------------------------------------------------
+
+HA_PAGE = """<!doctype html><html style="--primary-color: rgb(255, 87, 34); --primary-background-color: #111111;
+  --card-background-color: #1c1c1c; --primary-text-color: #e1e1e1">
+<body><iframe src="./" style="width:390px;height:700px"></iframe></body></html>"""
+
+
+def test_follows_home_assistant_theme(open_page, base_url):
+    """Inside HA's ingress iframe the app copies HA's theme variables and follows later changes."""
+    pg = open_page()
+    pg.route(base_url + "ha-frame", lambda route: route.fulfill(content_type="text/html", body=HA_PAGE))
+    pg.goto(base_url + "ha-frame")
+    app = pg.frame_locator("iframe")
+    expect(app.locator("nav button.on")).to_have_text("Sammlungen")
+    html = app.locator("html")
+    expect(html).to_have_attribute("data-theme", "dark")
+    expect(app.locator("nav button.on")).to_have_css("color", "rgb(255, 87, 34)")
+    expect(app.locator("body")).to_have_css("background-color", "rgb(17, 17, 17)")
+
+    # HA switches to a light theme with another primary color.
+    pg.evaluate("""() => {
+      const s = document.documentElement.style;
+      s.setProperty('--primary-color', 'rgb(0, 150, 136)');
+      s.setProperty('--primary-background-color', '#fafafa');
+    }""")
+    expect(html).to_have_attribute("data-theme", "light")
+    expect(app.locator("nav button.on")).to_have_css("color", "rgb(0, 150, 136)")
+    expect(app.locator("body")).to_have_css("background-color", "rgb(250, 250, 250)")
+
+
+def test_default_theme_outside_home_assistant(open_page):
+    pg = open_page()
+    expect(pg.locator("nav button.on")).to_have_css("color", "rgb(3, 169, 244)")  # HA's default primary
+    expect(pg.locator("html")).not_to_have_attribute("data-theme", re.compile("."))

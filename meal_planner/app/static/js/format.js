@@ -1,4 +1,5 @@
 // Escaping, the html template tag, and German formatting helpers.
+import { icon } from './icons.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
@@ -48,5 +49,5 @@ export const parseAmount = (v) => {
 };
 
 export const recipeCount = (n) => `${n} ${n === 1 ? 'Rezept' : 'Rezepte'}`;
-export const thumb = (t) => (t ? html`<img src="${t}" loading="lazy">` : raw('<div class="ph"></div>'));
+export const thumb = (t) => (t ? html`<img src="${t}" loading="lazy">` : html`<div class="ph">${icon('food')}</div>`);
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

@@ -51,7 +51,7 @@ Die App startet im Reiter **Sammlungen**. Er zeigt alle Sammlungen als Kacheln m
 - **Neue Sammlung:** Kachel **Sammlung erstellen**, oder beim Import bzw. im Rezept unter **Sammlung** den Eintrag **+ Neue Sammlung …** wählen und einen Namen eingeben. Gibt es den Namen schon (Groß- und Kleinschreibung egal), landet das Rezept in der bestehenden Sammlung.
 - **Sammlung wählen:** Beim Import ist die gerade geöffnete Sammlung vorausgewählt; die Liste zeigt alle Sammlungen.
 - **Umbenennen oder löschen:** Sammlung öffnen → **⋯**. Beim Löschen wandern die Rezepte nach „Unsortiert“; „Unsortiert“ selbst bleibt immer bestehen.
-- **Einplanen:** Rezept öffnen → **📅 Einplanen**, Tag (heute bis in zwei Wochen) und Portionen wählen. **Zum Planer** springt danach in die passende Woche.
+- **Einplanen:** Rezept öffnen → **Einplanen**, Tag (heute bis in zwei Wochen) und Portionen wählen. **Zum Planer** springt danach in die passende Woche.
 - **Rezept verschieben:** Rezept öffnen → **Bearbeiten** → Sammlung ändern.
 - **Bewerten:** Rezept öffnen (aus den Sammlungen oder dem Planer) und 1 bis 5 Sterne antippen; nochmal auf denselben Stern tippen entfernt die Bewertung. Die Sterne stehen dann auch auf der Rezeptkarte.
 - **Suche:** Das Suchfeld oben durchsucht alle Rezepte nach Titel und Zutaten, z. B. „Linsen“ oder „Hähnchen“.
@@ -77,18 +77,22 @@ Für längere Rezepte geht es oft schneller, den Text in das Textfeld beim Impor
 
 ## Einkaufsliste
 
-- **🛒 im Planer** setzt ein geplantes Gericht auf die Einkaufsliste oder nimmt es wieder herunter.
+- **Der Einkaufswagen im Planer** setzt ein geplantes Gericht auf die Einkaufsliste oder nimmt es wieder herunter.
 - **Woche auf die Einkaufsliste** fügt alle Gerichte der angezeigten Woche hinzu, in der aktuellen Woche ab heute.
 - In einem Rezept aus den **Sammlungen** setzt **Auf die Einkaufsliste** das Rezept ohne Planung auf die Liste.
 - **Für N Rezepte** oben in der Liste zeigt, welche Rezepte enthalten sind; mit ✕ wird ein Rezept wieder entfernt.
 
-Mengen werden auf die Portionen umgerechnet und gleiche Zutaten zusammengefasst. Dieselbe Zutat in verschiedenen Einheiten steht in einer Zeile, z. B. „Butter 50 g + 2 EL“; ein Haken hakt alles ab. Abgehakte Einträge bleiben abgehakt, außer ein neu hinzugefügtes Rezept braucht mehr davon. **Erledigt leeren** (🗑) räumt abgehakte Einträge weg, **Liste leeren** entfernt alles. Von Hand hinzugefügte Artikel bleiben erhalten, bis sie abgehakt und weggeräumt werden.
+Mengen werden auf die Portionen umgerechnet und gleiche Zutaten zusammengefasst. Dieselbe Zutat in verschiedenen Einheiten steht in einer Zeile, z. B. „Butter 50 g + 2 EL“; ein Haken hakt alles ab. Abgehakte Einträge bleiben abgehakt, außer ein neu hinzugefügtes Rezept braucht mehr davon. Der Papierkorb bei **Erledigt** räumt abgehakte Einträge weg, **Liste leeren** entfernt alles. Von Hand hinzugefügte Artikel bleiben erhalten, bis sie abgehakt und weggeräumt werden.
 
 ## Einkaufen ohne Empfang
 
-Ist die Einkaufsliste einmal geöffnet, funktioniert sie auch in Funklöchern weiter. Abhaken, Artikel hinzufügen und **Erledigt leeren** werden sofort angezeigt und automatisch übertragen, sobald wieder Verbindung besteht. Ein orangefarbener Hinweis zeigt, wie viele Änderungen noch warten; offline hinzugefügte Artikel sind mit ⏳ markiert. Die wartenden Änderungen bleiben auch erhalten, wenn die App zwischendurch geschlossen wird.
+Ist die Einkaufsliste einmal geöffnet, funktioniert sie auch in Funklöchern weiter. Abhaken, Artikel hinzufügen und Erledigtes wegräumen werden sofort angezeigt und automatisch übertragen, sobald wieder Verbindung besteht. Ein orangefarbener Hinweis zeigt, wie viele Änderungen noch warten; offline hinzugefügte Artikel sind mit einer Uhr markiert. Die wartenden Änderungen bleiben auch erhalten, wenn die App zwischendurch geschlossen wird.
 
 Ohne Verbindung nicht möglich: die App neu öffnen (sie läuft über Home Assistant), Rezepte von der Liste nehmen und die ganze Liste leeren.
+
+## Aussehen
+
+Der Essensplaner übernimmt Farben und Hell-/Dunkelmodus des in Home Assistant eingestellten Designs; ein Wechsel des Designs wirkt sofort.
 
 ## Daten
 

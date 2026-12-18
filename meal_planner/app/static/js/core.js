@@ -1,5 +1,6 @@
 // App state, rendering, dialogs and the action dispatcher shared by all views.
 import { html, monday } from './format.js';
+import { icon } from './icons.js';
 
 export const $ = (s) => document.querySelector(s);
 
@@ -18,7 +19,7 @@ const views = {};
 export const registerView = (tab, fn, navTab = tab) => { views[tab] = { fn, navTab }; };
 export const setApp = (markup) => { $('#app').innerHTML = String(markup); };
 
-const OFFLINE_NOTICE = html`<h2>Keine Verbindung</h2><p class="row mut">Home Assistant ist gerade nicht erreichbar. Die Einkaufsliste funktioniert offline weiter.</p>`;
+const OFFLINE_NOTICE = () => html`<h2>Keine Verbindung</h2><div class="off">${icon('offline')}<span>Home Assistant ist gerade nicht erreichbar. Die Einkaufsliste funktioniert offline weiter.</span></div>`;
 
 // Renders can overlap (tab tapped while the previous one still loads); only the latest one is shown.
 let renderSeq = 0;
@@ -32,7 +33,7 @@ export async function render() {
     markup = await view.fn();
   } catch (e) {
     if (!e.offline) throw e;
-    markup = OFFLINE_NOTICE;
+    markup = OFFLINE_NOTICE();
   }
   if (seq === renderSeq) setApp(markup);
 }

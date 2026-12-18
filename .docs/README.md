@@ -21,6 +21,7 @@
   - [0016: Merge ingredients across recipes](decisions/0016-merge-ingredients.md)
   - [0017: Recipe rating](decisions/0017-recipe-rating.md)
   - [0018: Import links shared to Home Assistant](decisions/0018-share-import.md)
+  - [0019: Visual system following the Home Assistant theme](decisions/0019-visual-system.md)
 
 ## Origin
 

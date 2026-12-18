@@ -2,6 +2,7 @@
 import { api } from '../api.js';
 import { $, closeDialog, on, openDialog, registerView, render, state } from '../core.js';
 import { html, recipeCount, thumb } from '../format.js';
+import { icon } from '../icons.js';
 
 export const DEFAULT_COLLECTION = 'Unsortiert';
 let recipes = [];
@@ -37,10 +38,10 @@ registerView('rec', async () => {
   if (state.coll) return collectionView();
   return html`
     <h2>Sammlungen</h2>
-    <div class="row"><input id="q" type="search" placeholder="Rezepte durchsuchen …" value="${state.search}" data-input="search"></div>
+    <div class="search">${icon('search')}<input id="q" type="search" placeholder="Rezepte durchsuchen …" value="${state.search}" data-input="search"></div>
     <div id="rv">${overview()}</div>
-    <button class="add" data-act="importDialog">+ Rezept hinzufügen</button>
-    <button class="add" data-act="tab" data-tab="ing">Zutaten zusammenführen</button>`;
+    ${addRecipeButton()}
+    <button class="btn secondary block" data-act="tab" data-tab="ing">${icon('merge')}Zutaten zusammenführen</button>`;
 });
 
 // Only the results are redrawn while typing, so the search field keeps focus.
@@ -49,15 +50,20 @@ on('search', (el) => {
   $('#rv').innerHTML = String(overview());
 });
 
+const addRecipeButton = () => html`<button class="btn block" data-act="importDialog">${icon('plus')}Rezept hinzufügen</button>`;
+
+// Read-only stars on cards; the detail view has the clickable ones.
+export const ratingStars = (n) => html`<span class="rating" role="img" aria-label="${n} von 5 Sternen">${Array.from({ length: n }, () => icon('star'))}</span>`;
+
 const recipeCard = (r, showCollection) => html`
   <div class="card" data-act="showRecipe" data-id="${r.id}">
-    ${thumb(r.thumbnail)}<b>${r.title}<small>${r.rating ? html`<span class="rating">${'★'.repeat(r.rating)}</span> · ` : ''}${r.servings} Portionen · ${r.ingredients.length} Zutaten${showCollection ? ' · ' + r.collection : ''}</small></b>
-    <button class="g" data-act="deleteRecipe" data-id="${r.id}">✕</button>
+    ${thumb(r.thumbnail)}<b>${r.title}<small>${r.rating ? html`${ratingStars(r.rating)} · ` : ''}${r.servings} Portionen · ${r.ingredients.length} Zutaten${showCollection ? ' · ' + r.collection : ''}</small></b>
+    <button class="icon-btn" data-act="deleteRecipe" data-id="${r.id}" title="Rezept löschen" aria-label="Rezept löschen">${icon('delete')}</button>
   </div>`;
 
 const tile = (c) => html`
   <div class="tile" data-act="openCollection" data-name="${c.name}">
-    <div class="collage">${c.thumbs.map((t) => html`<img src="${t}" loading="lazy">`)}</div>
+    <div class="collage">${c.thumbs.length ? c.thumbs.map((t) => html`<img src="${t}" loading="lazy">`) : icon('food')}</div>
     <b>${c.label || c.name}</b><small>${recipeCount(c.count)}</small>
   </div>`;
 
@@ -66,11 +72,11 @@ function overview() {
   const q = state.search.trim().toLowerCase();
   if (q) {
     const hits = recipes.filter((r) => r.title.toLowerCase().includes(q) || r.ingredients.some((i) => i.name.toLowerCase().includes(q)));
-    return hits.length ? hits.map((r) => recipeCard(r, true)) : html`<p class="row mut">Keine Rezepte gefunden.</p>`;
+    return hits.length ? hits.map((r) => recipeCard(r, true)) : html`<p class="empty">Keine Rezepte gefunden.</p>`;
   }
   const all = { name: '*', label: 'Alle Rezepte', count: recipes.length, thumbs: recipes.filter((r) => r.thumbnail).slice(0, 3).map((r) => r.thumbnail) };
   return html`<div class="grid">${[all, ...collections].map(tile)}
-    <div class="tile new" data-act="newCollection"><span>＋<br>Sammlung erstellen</span></div></div>`;
+    <div class="tile new" data-act="newCollection">${icon('newFolder')}Sammlung erstellen</div></div>`;
 }
 
 function collectionView() {
@@ -80,12 +86,12 @@ function collectionView() {
   const editable = !all && state.coll !== DEFAULT_COLLECTION;
   return html`
     <div class="hd">
-      <button class="g" data-act="openCollection" data-name="" title="Zurück">‹</button>
+      <button class="icon-btn" data-act="openCollection" data-name="" title="Zurück" aria-label="Zurück">${icon('back')}</button>
       <h2>${all ? 'Alle Rezepte' : state.coll}</h2>
-      ${editable ? html`<button class="g" data-act="collectionMenu" data-id="${coll.id}" title="Sammlung bearbeiten">⋯</button>` : ''}
+      ${editable ? html`<button class="icon-btn" data-act="collectionMenu" data-id="${coll.id}" title="Sammlung bearbeiten" aria-label="Sammlung bearbeiten">${icon('more')}</button>` : ''}
     </div>
-    ${shown.length ? shown.map((r) => recipeCard(r, all)) : html`<p class="row mut">Noch keine Rezepte in dieser Sammlung.</p>`}
-    <button class="add" data-act="importDialog">+ Rezept hinzufügen</button>`;
+    ${shown.length ? shown.map((r) => recipeCard(r, all)) : html`<p class="empty">Noch keine Rezepte in dieser Sammlung.</p>`}
+    ${addRecipeButton()}`;
 }
 
 on('openCollection', (el) => {
@@ -99,7 +105,7 @@ function nameDialog(title, value, id) {
     <h3>${title}</h3>
     <input id="cn" value="${value}" placeholder="Name der Sammlung" data-enter="saveCollection" data-id="${id ?? ''}">
     <p id="cm" class="err"></p>
-    <button data-act="saveCollection" data-id="${id ?? ''}">Speichern</button> <button class="g" data-act="closeDialog">Abbrechen</button>`);
+    <div class="actions"><button class="btn secondary" data-act="closeDialog">Abbrechen</button><button class="btn" data-act="saveCollection" data-id="${id ?? ''}">Speichern</button></div>`);
   $('#cn').focus();
 }
 on('newCollection', () => nameDialog('Neue Sammlung', ''));
@@ -124,9 +130,11 @@ on('collectionMenu', (el) => {
   const c = byId(el.dataset.id);
   openDialog(html`
     <h3>${c.name}</h3><p class="mut">${recipeCount(c.count)}</p>
-    <button data-act="renameCollection" data-id="${c.id}">Umbenennen</button>
-    <button class="g" data-act="deleteCollection" data-id="${c.id}">Löschen</button>
-    <button class="g" data-act="closeDialog">Abbrechen</button>`);
+    <div class="actions">
+      <button class="btn danger" data-act="deleteCollection" data-id="${c.id}">${icon('delete')}Löschen</button>
+      <button class="btn secondary" data-act="closeDialog">Abbrechen</button>
+      <button class="btn" data-act="renameCollection" data-id="${c.id}">${icon('edit')}Umbenennen</button>
+    </div>`);
 });
 on('deleteCollection', async (el) => {
   const c = byId(el.dataset.id);
