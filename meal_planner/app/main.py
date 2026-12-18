@@ -109,6 +109,7 @@ def init_db():
         for stmt in SCHEMA:
             run(c, stmt)
         ensure_column(c, "shopping", "cleared", "cleared INTEGER DEFAULT 0")
+        ensure_column(c, "recipes", "rating", "rating INTEGER")  # 1-5 stars, NULL = not rated
         # Register the default and every collection name already used by recipes (oldest first).
         run(c, "INSERT OR IGNORE INTO collections(name) VALUES(?)", DEFAULT_COLLECTION)
         run(c, "INSERT OR IGNORE INTO collections(name) SELECT collection FROM recipes "
@@ -231,7 +232,7 @@ FIELD_LABELS = {
     "ingredients": "Zutaten", "steps": "Zubereitung", "name": "Name", "amount": "Menge", "unit": "Einheit",
     "note": "Hinweis", "category": "Kategorie", "day": "Datum", "recipe_id": "Rezept", "plan_id": "Planeintrag",
     "start": "Start", "end": "Ende", "days": "Tage", "checked": "Abgehakt", "url": "Link", "caption": "Text",
-    "names": "Zutaten", "target": "Neuer Name",
+    "names": "Zutaten", "target": "Neuer Name", "rating": "Bewertung",
 }
 
 
@@ -332,6 +333,19 @@ def recipe(rid: int):
     if not r:
         raise HTTPException(404, "Rezept nicht gefunden")
     return parse_recipe(r[0])
+
+
+class RatingIn(BaseModel):
+    rating: int | None = Field(None, ge=1, le=5)  # None removes the rating
+
+
+@app.put("/api/recipes/{rid}/rating")
+def rate_recipe(rid: int, b: RatingIn):
+    """Set the household's 1-5 star rating; kept separate so the editor doesn't overwrite it."""
+    with tx() as c:
+        if not c.execute("UPDATE recipes SET rating=? WHERE id=?", (b.rating, rid)).rowcount:
+            raise HTTPException(404, "Rezept nicht gefunden")
+    return {"id": rid, "rating": b.rating}
 
 
 @app.delete("/api/recipes/{rid}")

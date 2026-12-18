@@ -51,7 +51,7 @@ on('search', (el) => {
 
 const recipeCard = (r, showCollection) => html`
   <div class="card" data-act="showRecipe" data-id="${r.id}">
-    ${thumb(r.thumbnail)}<b>${r.title}<small>${r.servings} Portionen · ${r.ingredients.length} Zutaten${showCollection ? ' · ' + r.collection : ''}</small></b>
+    ${thumb(r.thumbnail)}<b>${r.title}<small>${r.rating ? html`<span class="rating">${'★'.repeat(r.rating)}</span> · ` : ''}${r.servings} Portionen · ${r.ingredients.length} Zutaten${showCollection ? ' · ' + r.collection : ''}</small></b>
     <button class="g" data-act="deleteRecipe" data-id="${r.id}">✕</button>
   </div>`;
 

@@ -29,7 +29,7 @@ One container, one process. The add-on is reachable only through HA ingress (no 
 
 | Table | Columns | Notes |
 |---|---|---|
-| `recipes` | `id, title, servings, collection, source_url, thumbnail, ingredients, steps` | `ingredients`/`steps` are JSON text. `collection` is the canonical collection name. `thumbnail` is a relative path `thumbs/<id>.jpg` or NULL. Unknown servings default to 2. |
+| `recipes` | `id, title, servings, collection, source_url, thumbnail, ingredients, steps, rating` | `ingredients`/`steps` are JSON text. `collection` is the canonical collection name. `thumbnail` is a relative path `thumbs/<id>.jpg` or NULL. Unknown servings default to 2. `rating` 1–5 or NULL ([0017](decisions/0017-recipe-rating.md)). |
 | `collections` | `id, name` | Registry of collection names, `UNIQUE COLLATE NOCASE`; "Unsortiert" always exists ([0011](decisions/0011-collections.md)). |
 | `plan` | `id, day, recipe_id, servings` | `day` is ISO `YYYY-MM-DD`. Deleted with its recipe. |
 | `shopping_recipes` | `id, plan_id, recipe_id, servings` | Recipes on the shopping list. `plan_id` UNIQUE, NULL when added from the collections. Deleted with its plan entry or recipe. |
@@ -52,6 +52,7 @@ All under the ingress root; JSON in/out; error `detail` strings are German (show
 | PUT | `api/recipes/{id}` | Replace a recipe's fields (thumbnail kept); rebuilds the shopping list |
 | POST | `api/recipes/import` | `{url?, caption?, collection}`: run importer, store recipe, download thumbnail |
 | DELETE | `api/recipes/{id}` | Delete recipe, its plan entries and thumbnail |
+| PUT | `api/recipes/{id}/rating` | `{rating: 1..5 \| null}`: set or remove the rating; the editor's PUT leaves it alone |
 | GET | `api/collections` | `[{id, name, count, thumbs}]`; "Unsortiert" first (hidden while empty), then creation order |
 | POST | `api/collections` | `{name}`: create (409 if it exists, case-insensitive) |
 | PUT | `api/collections/{id}` | `{name}`: rename, recipes follow |

@@ -273,6 +273,19 @@ def test_init_db_adds_missing_columns(tmp_path, monkeypatch):
     assert main.q("SELECT name, cleared FROM shopping") == [{"name": "alt", "cleared": 0}]
 
 
+def test_init_db_adds_rating_to_old_recipes(tmp_path, monkeypatch):
+    db = tmp_path / "old.db"
+    c = sqlite3.connect(db)
+    c.execute("CREATE TABLE recipes(id INTEGER PRIMARY KEY, title TEXT, servings INTEGER, collection TEXT, source_url TEXT, "
+              "thumbnail TEXT, ingredients TEXT, steps TEXT)")
+    c.execute("INSERT INTO recipes(title, servings, collection, ingredients, steps) VALUES('Alt', 2, 'Unsortiert', '[]', '[]')")
+    c.commit()
+    c.close()
+    monkeypatch.setattr(main, "DB", str(db))
+    main.init_db()
+    assert main.q("SELECT title, rating FROM recipes") == [{"title": "Alt", "rating": None}]
+
+
 @pytest.mark.parametrize("path", ["/", "/index.html"])
 def test_frontend_is_served(client, path):
     r = client.get(path)
@@ -526,3 +539,40 @@ def test_merge_unknown_name_is_404(client, make_recipe):
 def test_merge_validation_is_german(client, body, field):
     r = client.post("/api/ingredients/merge", json=body)
     assert (r.status_code, r.json()["detail"]) == (422, f"Ungültige Eingabe: {field}")
+
+
+# --- Rating -------------------------------------------------------------------------
+
+def test_new_recipe_is_unrated(client, make_recipe):
+    rid = make_recipe("A", ings=[ONION])
+    assert client.get(f"/api/recipes/{rid}").json()["rating"] is None
+    assert client.get("/api/recipes").json()[0]["rating"] is None
+
+
+def test_rate_and_unrate_recipe(client, make_recipe):
+    rid = make_recipe("A", ings=[ONION])
+    assert client.put(f"/api/recipes/{rid}/rating", json={"rating": 4}).json() == {"id": rid, "rating": 4}
+    assert client.get(f"/api/recipes/{rid}").json()["rating"] == 4
+    assert client.get("/api/recipes").json()[0]["rating"] == 4
+    client.put(f"/api/recipes/{rid}/rating", json={"rating": None})
+    assert client.get(f"/api/recipes/{rid}").json()["rating"] is None
+
+
+def test_editing_a_recipe_keeps_its_rating(client, make_recipe):
+    rid = make_recipe("A", ings=[ONION])
+    client.put(f"/api/recipes/{rid}/rating", json={"rating": 5})
+    r = client.get(f"/api/recipes/{rid}").json()
+    body = {**{k: r[k] for k in ("title", "servings", "ingredients", "steps")}, "collection": "Unsortiert"}
+    assert client.put(f"/api/recipes/{rid}", json={**body, "title": "B"}).status_code == 200
+    assert client.get(f"/api/recipes/{rid}").json()["rating"] == 5
+
+
+@pytest.mark.parametrize("rating", [0, 6, "gut"])
+def test_rating_out_of_range_is_rejected_in_german(client, make_recipe, rating):
+    rid = make_recipe("A", ings=[ONION])
+    r = client.put(f"/api/recipes/{rid}/rating", json={"rating": rating})
+    assert (r.status_code, r.json()["detail"]) == (422, "Ungültige Eingabe: Bewertung")
+
+
+def test_rating_unknown_recipe_is_404(client):
+    assert client.put("/api/recipes/999/rating", json={"rating": 3}).status_code == 404
