@@ -1,5 +1,5 @@
 name: Essensplaner
-version: "0.11.0"
+version: "0.12.0"
 slug: meal_planner
 description: Rezepte aus Instagram importieren, Wochenplaner und Einkaufsliste
 arch: [amd64, aarch64]
@@ -17,9 +17,11 @@ options:
   instagram_sessionid: ""
   instagram_cookies: ""
   update_ytdlp: true
+  todo_entity: ""
 schema:
   anthropic_api_key: password
   model: str
   instagram_sessionid: password?
   instagram_cookies: str?
   update_ytdlp: bool
+  todo_entity: str?

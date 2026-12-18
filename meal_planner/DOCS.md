@@ -10,6 +10,7 @@ Rezepte aus Instagram importieren, im Wochenplaner einplanen und daraus eine Ein
 | `model` | Claude-Modell für das Auslesen. Standard: `claude-sonnet-5-5`. |
 | `instagram_sessionid` | Optional. Instagram-Login für den Import, siehe [Instagram-Login](#instagram-login). |
 | `instagram_cookies` | Optional. Alternative zur Session-ID: Pfad zu einer `cookies.txt` (Netscape-Format) eines Browsers, in dem Instagram eingeloggt ist, z. B. `/share/instagram_cookies.txt`. Ist eine Session-ID eingetragen, hat sie Vorrang. |
+| `todo_entity` | Optional. To-do-Liste in Home Assistant, mit der die Einkaufsliste abgeglichen wird, z. B. `todo.einkaufsliste` (siehe [Einkaufsliste in Home Assistant](#einkaufsliste-in-home-assistant)). |
 | `update_ytdlp` | Hält das Werkzeug für den Instagram-Abruf (yt-dlp) aktuell: beim Start und einmal am Tag. Instagram ändert sich oft, ohne Aktualisierung schlagen Importe sonst bis zur nächsten Add-on-Version fehl. Standard: an. Das Ergebnis steht im Protokoll des Add-ons. |
 
 ## Rezept importieren
@@ -87,6 +88,20 @@ Für längere Rezepte geht es oft schneller, den Text in das Textfeld beim Impor
 - Hinweise aus den Rezepten stehen klein unter dem Artikel, z. B. „light“ unter Schmelzkäse.
 
 Mengen werden auf die Portionen umgerechnet und gleiche Zutaten zusammengefasst. Dieselbe Zutat in verschiedenen Einheiten steht in einer Zeile, z. B. „Butter 50 g + 2 EL“; ein Haken hakt alles ab. Abgehakte Einträge bleiben abgehakt, außer ein neu hinzugefügtes Rezept braucht mehr davon. Der Papierkorb bei **Erledigt** räumt abgehakte Einträge weg, **Liste leeren** entfernt alles. Von Hand hinzugefügte Artikel bleiben erhalten, bis sie abgehakt und weggeräumt werden.
+
+## Einkaufsliste in Home Assistant
+
+Die Einkaufsliste kann zusätzlich als To-do-Liste in Home Assistant erscheinen. Dann lässt sie sich auch in der Home-Assistant-App, auf Dashboards, in Widgets und per Sprache nutzen („Füge Milch zur Einkaufsliste hinzu“).
+
+1. In Home Assistant unter **Einstellungen → Geräte & Dienste → Integration hinzufügen** die Integration **Lokale To-do-Liste** hinzufügen und z. B. „Einkaufsliste“ nennen. Am besten eine neue, leere Liste verwenden: offene Einträge einer bestehenden Liste werden beim ersten Abgleich übernommen.
+2. Die Entität der Liste (z. B. `todo.einkaufsliste`) in der Konfiguration des Add-ons bei `todo_entity` eintragen und das Add-on neu starten.
+
+Danach gilt in beide Richtungen:
+
+- Offene Artikel stehen in der To-do-Liste, Menge und Hinweis in der Beschreibung.
+- Abhaken auf einer Seite hakt auf der anderen ab.
+- In Home Assistant hinzugefügte Einträge kommen als eigene Artikel in die Einkaufsliste (nach spätestens 15 Sekunden).
+- In Home Assistant gelöschte Einträge gelten hier als erledigt; hier weggeräumte Artikel verschwinden auch in Home Assistant.
 
 ## Einkaufen ohne Empfang
 

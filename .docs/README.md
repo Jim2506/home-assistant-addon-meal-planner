@@ -24,6 +24,7 @@
   - [0019: Visual system following the Home Assistant theme](decisions/0019-visual-system.md)
   - [0020: Screen redesign: bottom sheets, in-app confirmations, undo](decisions/0020-screen-redesign.md)
   - [0021: Keep yt-dlp current at runtime](decisions/0021-ytdlp-self-update.md)
+  - [0022: Two-way sync with a Home Assistant to-do list](decisions/0022-todo-sync.md)
 
 ## Origin
 

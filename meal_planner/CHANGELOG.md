@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.0
+
+- The shopping list can appear as a to-do list in Home Assistant (new option `todo_entity`): use it in the HA app, on dashboards, in widgets and by voice with Assist. Checking off and adding items works in both directions.
+
 ## 0.11.0
 
 - Shopping list: change the servings to buy for each recipe with − and + under "Für N Rezepte"; amounts are recalculated (the planner keeps its servings).
