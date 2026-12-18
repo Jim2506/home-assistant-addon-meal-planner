@@ -17,3 +17,9 @@ configuration:
       Optional. Pfad zu einer cookies.txt (Netscape-Format) eines eingeloggten
       Instagram-Browsers, z. B. /share/instagram_cookies.txt. Hilft, wenn
       Instagram Abrufe ohne Login blockiert.
+  update_ytdlp:
+    name: Instagram-Abruf aktuell halten
+    description: >-
+      Aktualisiert das Werkzeug für den Instagram-Abruf (yt-dlp) beim Start und
+      einmal am Tag. Instagram ändert sich oft; ohne Aktualisierung können
+      Importe bis zur nächsten Add-on-Version fehlschlagen.

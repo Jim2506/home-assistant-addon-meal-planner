@@ -174,12 +174,24 @@ def test_listener_starts_only_inside_ha(monkeypatch):
         async def run(self):
             await asyncio.sleep(3600)
 
+    def fake_update():  # records when the task is created, not when it first runs
+        started.append("update")
+        return asyncio.sleep(3600)
+
     monkeypatch.setattr(share, "ShareListener", FakeListener)
+    monkeypatch.setattr(main.updater, "keep_ytdlp_current", fake_update)
+    monkeypatch.setattr(main, "OPTS", {})
     monkeypatch.delenv("SUPERVISOR_TOKEN", raising=False)
     with TestClient(main.app):
         pass
     assert started == []
     monkeypatch.setenv("SUPERVISOR_TOKEN", "tok")
+    with TestClient(main.app):
+        pass
+    assert started == [("tok", main.import_and_store), "update"]
+
+    started.clear()
+    monkeypatch.setattr(main, "OPTS", {"update_ytdlp": False})
     with TestClient(main.app):
         pass
     assert started == [("tok", main.import_and_store)]

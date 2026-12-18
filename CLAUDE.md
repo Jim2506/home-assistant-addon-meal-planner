@@ -25,6 +25,7 @@ meal_planner/
   app/main.py              FastAPI app: API, SQLite, shopping-list aggregation
   app/importer.py          Instagram/web page fetch + Claude extraction; also a standalone CLI
   app/share.py             imports links shared to HA from the Companion app (mobile_app.share)
+  app/updater.py           keeps yt-dlp current inside the running add-on
   app/static/              frontend: index.html, css/app.css, js/ (ES modules, no build step)
   tests/                   pytest suite (not shipped in the image)
 ```
