@@ -45,6 +45,16 @@ Die App startet im Reiter **Sammlungen**. Er zeigt alle Sammlungen als Kacheln m
 - **Rezept verschieben:** Rezept öffnen → **Bearbeiten** → Sammlung ändern.
 - **Suche:** Das Suchfeld oben durchsucht alle Rezepte nach Titel und Zutaten, z. B. „Linsen“ oder „Hähnchen“.
 
+## Zutaten zusammenführen
+
+Verschiedene Namen für dieselbe Zutat (z. B. „Knoblauch“ und „Knoblauchzehen“) landen auf der Einkaufsliste in getrennten Zeilen. So führst du sie zusammen:
+
+1. Reiter **Sammlungen** → **Zutaten zusammenführen**. Die Liste zeigt alle Zutaten aus allen Rezepten alphabetisch, mit der Anzahl der Rezepte.
+2. Die gleichen Zutaten anhaken (das Filterfeld hilft, z. B. „zwiebel“).
+3. **N zusammenführen** → neuen Namen wählen (vorausgewählt ist der häufigste) oder **Anderer Name …** → **Zusammenführen**.
+
+Ist nur eine Zutat angehakt, wird sie umbenannt. Die Änderung gilt für alle Rezepte und die Einkaufsliste und lässt sich nicht rückgängig machen. Varianten wie „Schmelzkäse light“ → „Schmelzkäse“ bleiben als Hinweis („light“) an der Zutat erhalten.
+
 ## Rezept selbst eingeben oder korrigieren
 
 - **Neu:** im Dialog **+ Rezept hinzufügen** auf **Manuell eingeben** tippen.

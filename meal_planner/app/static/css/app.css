@@ -27,6 +27,8 @@ nav .on { color: var(--g); font-weight: 700; }
 .row { display: flex; align-items: center; gap: 12px; padding: 10px 16px; }
 .row span { flex: 1; }
 .q { color: var(--mut); flex: none !important; }
+/* Action bar above the nav, e.g. ingredients page; hidden while empty */
+.bar:not(:empty) { position: sticky; bottom: 56px; display: flex; align-items: center; gap: 8px; padding: 8px 16px; background: var(--bg); border-top: 1px solid var(--ln); }
 .done span { text-decoration: line-through; color: var(--mut); }
 
 /* Recipe cards (planner, collection lists) */

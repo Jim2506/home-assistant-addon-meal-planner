@@ -13,8 +13,9 @@ export const state = {
 };
 
 // --- Views ----------------------------------------------------------------------------
+// navTab: the nav button to highlight, for pages opened from a tab (ingredients → Sammlungen).
 const views = {};
-export const registerView = (tab, fn) => { views[tab] = fn; };
+export const registerView = (tab, fn, navTab = tab) => { views[tab] = { fn, navTab }; };
 export const setApp = (markup) => { $('#app').innerHTML = String(markup); };
 
 const OFFLINE_NOTICE = html`<h2>Keine Verbindung</h2><p class="row mut">Home Assistant ist gerade nicht erreichbar. Die Einkaufsliste funktioniert offline weiter.</p>`;
@@ -24,10 +25,11 @@ let renderSeq = 0;
 
 export async function render() {
   const seq = ++renderSeq;
-  document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b.dataset.tab === state.tab));
+  const view = views[state.tab];
+  document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b.dataset.tab === view.navTab));
   let markup;
   try {
-    markup = await views[state.tab]();
+    markup = await view.fn();
   } catch (e) {
     if (!e.offline) throw e;
     markup = OFFLINE_NOTICE;

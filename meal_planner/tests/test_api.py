@@ -454,3 +454,75 @@ def test_init_db_registers_existing_collection_names(client, make_recipe):
         main.q("INSERT INTO recipes(title,servings,collection,ingredients,steps) VALUES('t',2,?,'[]','[]')", name)
     main.init_db()
     assert list(colls(client)) == ["B", "A"]
+
+
+# --- Ingredients: list and merge ----------------------------------------------------
+
+GARLIC = ("Knoblauch", 1, "Stk.", "Obst & Gemüse")
+
+
+def ingredient_names(client, rid):
+    return [(i["name"], i.get("note"), i["category"]) for i in client.get(f"/api/recipes/{rid}").json()["ingredients"]]
+
+
+def test_ingredients_list_counts_recipes_case_insensitive(client, make_recipe):
+    make_recipe("A", ings=[GARLIC, ONION])
+    make_recipe("B", ings=[("knoblauch", 2, "Stk.", "Sonstiges"), ("Knoblauch", 1, "TL", "Obst & Gemüse")])
+    make_recipe("C", ings=[("Knoblauchzehen", 2, "Stk.", "Obst & Gemüse")])
+    rows = {r["name"]: (r["recipes"], r["category"]) for r in client.get("/api/ingredients").json()}
+    assert rows == {"Knoblauch": (2, "Obst & Gemüse"), "Zwiebel": (1, "Obst & Gemüse"), "Knoblauchzehen": (1, "Obst & Gemüse")}
+
+
+def test_ingredients_list_empty(client):
+    assert client.get("/api/ingredients").json() == []
+
+
+def test_merge_renames_in_all_recipes_and_adopts_category(client, make_recipe):
+    a = make_recipe("A", ings=[GARLIC, ONION])
+    b = make_recipe("B", ings=[("Knoblauchzehen", 2, "Stk.", "Sonstiges")])
+    c = make_recipe("C", ings=[("knoblauchzehe", 1, "Stk.", "Obst & Gemüse"), ("Zwiebel", 1, "Stk.", "Obst & Gemüse")])
+    r = client.post("/api/ingredients/merge", json={"names": ["Knoblauchzehen", "Knoblauchzehe"], "target": "Knoblauch"})
+    assert r.json() == {"recipes": 3}
+    assert ingredient_names(client, b) == [("Knoblauch", None, "Obst & Gemüse")]
+    assert ingredient_names(client, c)[0] == ("Knoblauch", None, "Obst & Gemüse")
+    assert ingredient_names(client, a)[0] == ("Knoblauch", None, "Obst & Gemüse")
+    assert [i["name"] for i in client.get("/api/ingredients").json()] == ["Knoblauch", "Zwiebel"]
+
+
+def test_merge_keeps_variant_as_note(client):
+    rid = client.post("/api/recipes", json={"title": "Dip", "servings": 2, "steps": ["Rühren"], "ingredients": [
+        {"name": "Schmelzkäse light", "amount": 100, "unit": "g", "category": "Milch, Käse & Eier", "note": "zimmerwarm"},
+        {"name": "Schmelzkäse", "amount": 50, "unit": "g", "category": "Milch, Käse & Eier"}]}).json()["id"]
+    client.post("/api/ingredients/merge", json={"names": ["Schmelzkäse light"], "target": "Schmelzkäse"})
+    assert ingredient_names(client, rid) == [("Schmelzkäse", "light, zimmerwarm", "Milch, Käse & Eier"),
+                                             ("Schmelzkäse", None, "Milch, Käse & Eier")]
+
+
+def test_merge_to_new_name_renames(client, make_recipe):
+    rid = make_recipe("A", ings=[("Lauchzwiebeln", 2, "Stk.", "Obst & Gemüse")])
+    client.post("/api/ingredients/merge", json={"names": ["Lauchzwiebeln"], "target": " Frühlingszwiebel "})
+    assert ingredient_names(client, rid) == [("Frühlingszwiebel", None, "Obst & Gemüse")]
+
+
+def test_merge_updates_shopping_list(client, make_recipe):
+    for title, name in [("A", "Knoblauch"), ("B", "Knoblauchzehen")]:
+        rid = make_recipe(title, ings=[(name, 2, "Stk.", "Obst & Gemüse")])
+        client.post("/api/shopping/recipes", json={"recipe_id": rid})
+    assert set(items(client)) == {"Knoblauch", "Knoblauchzehen"}
+    client.post("/api/ingredients/merge", json={"names": ["Knoblauchzehen"], "target": "Knoblauch"})
+    assert items(client) == {"Knoblauch": (4, "Stk.", 0)}
+
+
+def test_merge_unknown_name_is_404(client, make_recipe):
+    make_recipe("A", ings=[GARLIC])
+    r = client.post("/api/ingredients/merge", json={"names": ["Ingwer"], "target": "Knoblauch"})
+    assert (r.status_code, r.json()["detail"]) == (404, "Zutat nicht gefunden")
+
+
+@pytest.mark.parametrize("body,field", [
+    ({"names": [], "target": "Knoblauch"}, "Zutaten"),
+    ({"names": ["Knoblauch"], "target": "  "}, "Neuer Name"),
+])
+def test_merge_validation_is_german(client, body, field):
+    r = client.post("/api/ingredients/merge", json=body)
+    assert (r.status_code, r.json()["detail"]) == (422, f"Ungültige Eingabe: {field}")

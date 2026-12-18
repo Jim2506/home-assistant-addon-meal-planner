@@ -18,6 +18,7 @@
   - [0013: Instagram login via session ID, not credentials](decisions/0013-instagram-login.md)
   - [0014: Ask for the save_recipe call instead of forcing it](decisions/0014-tool-call-not-forced.md)
   - [0015: Consistent ingredient names and grouped shopping rows](decisions/0015-ingredient-names.md)
+  - [0016: Merge ingredients across recipes](decisions/0016-merge-ingredients.md)
 
 ## Origin
 
