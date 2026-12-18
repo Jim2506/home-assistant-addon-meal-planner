@@ -56,6 +56,7 @@ pytest -m live      # opt-in, calls the real Anthropic API (needs ANTHROPIC_API_
 - Every behaviour change comes with tests. API behaviour goes in `tests/test_api.py`, pure shopping rules in `tests/test_shopping_logic.py`, import logic in `tests/test_importer.py`, user flows in `tests/test_ui.py`. Run `pytest -m ui` after frontend changes.
 - `tests/conftest.py` isolates each test (temp DB via `main.DB`/`main.init_db()`) and **blocks network and LLM calls**; stub `importer.extract_recipe`, `fetch_page`, `fetch_caption` etc. explicitly with `monkeypatch`.
 - Tests are not part of the Docker image (`Dockerfile` copies only `app/`).
+- CI ([.github/workflows/tests.yml](.github/workflows/tests.yml)) runs `pytest` and `pytest -m ui` (Chromium, `UI_BROWSER_CHANNEL=""`) on every push and pull request. Live tests stay local.
 
 ## Frontend conventions
 

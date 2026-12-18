@@ -101,4 +101,4 @@ Markup declares behaviour with `data-act` (click), `data-change`, `data-input`, 
 
 ## Tests
 
-`meal_planner/tests/`, run with `pytest` from `meal_planner/`. `conftest.py` gives every test a fresh SQLite file and blocks network and LLM calls; tests stub what they need. `test_frontend.py` checks the frontend statically (served types, imports, action handlers). Opt-in: `pytest -m ui` runs browser tests (Playwright, app in a background thread), `pytest -m live` runs tests against the real Anthropic API.
+`meal_planner/tests/`, run with `pytest` from `meal_planner/`. `conftest.py` gives every test a fresh SQLite file and blocks network and LLM calls; tests stub what they need. `test_frontend.py` checks the frontend statically (served types, imports, action handlers). Opt-in: `pytest -m ui` runs browser tests (Playwright, app in a background thread), `pytest -m live` runs tests against the real Anthropic API. CI (`.github/workflows/tests.yml`) runs the offline suite and the browser tests (Playwright Chromium) on every push and pull request; live tests never run in CI.
