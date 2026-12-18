@@ -34,6 +34,7 @@
   - [0029: Backup of all recipes as one file](decisions/0029-backup-file.md)
   - [0030: Meal slots, notes, timers, photo import and other kitchen details](decisions/0030-kitchen-batch-2.md)
   - [0031: Today's and tomorrow's meals as HA sensors](decisions/0031-plan-sensors.md)
+  - [0032: Timers that survive a reload, "n.B." next to an amount, automation blueprints](decisions/0032-timers-to-taste-blueprints.md)
 
 ## Origin
 

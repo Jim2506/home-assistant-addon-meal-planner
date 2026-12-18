@@ -25,13 +25,23 @@ def test_converts_kg_and_l_to_base_units_before_summing():
 def test_merges_case_insensitively_and_keeps_first_spelling():
     agg = aggregate([entry(2, 2, ("Zwiebel ", 1, "Stk.")), entry(2, 2, ("zwiebel", 2, "Stk."))])
     assert list(agg) == [("zwiebel", "Stk.")]
-    assert agg[("zwiebel", "Stk.")] == {"name": "Zwiebel", "amount": 3, "unit": "Stk.", "category": "Sonstiges", "note": None}
+    assert agg[("zwiebel", "Stk.")] == {"name": "Zwiebel", "amount": 3, "unit": "Stk.", "category": "Sonstiges", "note": None,
+                                        "to_taste": False}
+
+
+def test_to_taste_in_the_same_unit_is_kept_next_to_the_amount():
+    agg = aggregate([entry(2, 2, ("Petersilie", 1, "Bund")), entry(2, 2, ("Petersilie", None, "Bund"))])
+    assert agg[("petersilie", "Bund")]["amount"] == 1
+    assert agg[("petersilie", "Bund")]["to_taste"] is True
+    only = aggregate([entry(2, 2, ("Pfeffer", None, None)), entry(2, 2, ("Pfeffer", None, None))])
+    assert only[("pfeffer", None)]["to_taste"] is False  # plain "n.B." already says it
 
 
 def test_different_units_stay_separate():
     agg = aggregate([entry(2, 2, ("Salz", 1, "TL")), entry(2, 2, ("Salz", None, None))])
     assert set(agg) == {("salz", "TL"), ("salz", None)}
     assert agg[("salz", None)]["amount"] is None
+    assert not agg[("salz", "TL")]["to_taste"]  # the other unit is its own item ("1 TL + n.B." in the app)
 
 
 def test_missing_category_falls_back():

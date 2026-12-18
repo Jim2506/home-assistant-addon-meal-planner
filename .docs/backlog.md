@@ -26,12 +26,11 @@ Roughly by priority.
 ## Recipes
 
 - A recipe belongs to exactly one collection (tags add cross-cutting groups).
-- Timers in cooking mode live in the page: closing or reloading it stops them.
+- Cooking timers are per device: one started on the phone doesn't show on the tablet.
 
 ## Shopping list
 
 - Ingredient names are merged only on exact (case-insensitive) match. New imports reuse existing names ([0015](decisions/0015-ingredient-names.md)), but recipes imported earlier or typed in by hand can still differ ("Zwiebel" / "Zwiebeln"). The "Zutaten" page merges them by hand ([0016](decisions/0016-merge-ingredients.md)); it suggests similar names and a small list of synonyms such as Möhre / Karotte ([0023](decisions/0023-ingredient-suggestions.md)).
-- Merging an ingredient with and without amount loses the "n.B." hint.
 - Preparation hints in the variant field of older recipes are moved only for known words (migration 10); others stay until fixed in the editor.
 - Spoons are folded into grams only for ingredients with a known weight per spoon.
 - Left-off ingredients are matched by name: renaming or merging an ingredient later doesn't carry the choice over.
@@ -40,6 +39,7 @@ Roughly by priority.
 ## Home Assistant
 
 - The plan sensors are plain states, not registered entities: no unique ID, gone after an HA restart until the add-on writes them again ([0031](decisions/0031-plan-sensors.md)).
+- The thaw reminder goes by category (Tiefkühl, Fleisch & Fisch); it doesn't know what is actually frozen.
 
 ## Engineering
 

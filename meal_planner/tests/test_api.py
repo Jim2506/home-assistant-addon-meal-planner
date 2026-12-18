@@ -621,6 +621,17 @@ def test_shopping_items_carry_ingredient_notes(client):
     assert [(i["name"], i["note"]) for i in client.get("/api/shopping").json()["items"]] == [("Schmelzkäse", "light")]
 
 
+def test_to_taste_survives_merging_ingredients(client, make_recipe):
+    """One recipe wants 1 Bund, another "Glatte Petersilie" to taste: after merging the names the list row
+    still says so (it used to show only "1 Bund")."""
+    for title, ing in (("Tabouleh", ("Petersilie", 1, "Bund", "Obst & Gemüse")),
+                       ("Suppe", ("Glatte Petersilie", None, "Bund", "Obst & Gemüse"))):
+        client.post("/api/shopping/recipes", json={"recipe_id": make_recipe(title, ings=[ing])})
+    client.post("/api/ingredients/merge", json={"names": ["Glatte Petersilie"], "target": "Petersilie"})
+    items = client.get("/api/shopping").json()["items"]
+    assert [(i["name"], i["amount"], i["unit"], i["to_taste"]) for i in items] == [("Petersilie", 1, "Bund", 1)]
+
+
 JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 100
 
 

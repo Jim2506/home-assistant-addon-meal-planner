@@ -1,6 +1,7 @@
 // Cooking mode: one step at a time in large type, full screen, and the screen stays on
 // (Screen Wake Lock API, where the browser offers it: secure context, not every webview).
-// Durations in a step ("20 Minuten köcheln") become timer buttons (decision 0030).
+// Durations in a step ("20 Minuten köcheln") become timer buttons (decision 0030); timers are
+// kept on the device and survive a reload (decision 0032).
 import { api } from '../api.js';
 import { $, on, openDialog, toast } from '../core.js';
 import { fmt, html } from '../format.js';
@@ -26,14 +27,31 @@ export function durations(text) {
   }).filter((d) => d.seconds > 0);
 }
 
-let timers = []; // { id, label, end }
-let nextTimer = 1;
+// Stored with their end time, so a reload or an app restart picks them up again; one that ended
+// meanwhile rings at once.
+const STORE = 'cookTimers';
+function loadTimers() {
+  try {
+    const list = JSON.parse(localStorage.getItem(STORE));
+    return Array.isArray(list) ? list.filter((t) => t && Number.isFinite(t.end) && typeof t.label === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+const saveTimers = () => {
+  try {
+    if (timers.length) localStorage.setItem(STORE, JSON.stringify(timers));
+    else localStorage.removeItem(STORE);
+  } catch { /* storage full or blocked: timers still run until the page closes */ }
+};
+let timers = loadTimers(); // { id, label, end }
+let nextTimer = Math.max(0, ...timers.map((t) => t.id)) + 1;
 let ticker = null;
 const left = (t) => Math.max(0, Math.ceil((t.end - Date.now()) / 1000));
 const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-const timerChips = () => timers.map((t) => html`
+const timerChips = () => html`${timers.map((t) => html`
   <button class="chip on timer" data-act="stopTimer" data-id="${t.id}" title="Timer beenden" aria-label="Timer ${t.label} beenden">
-    ${icon('timer')}${clock(left(t))}</button>`);
+    ${icon('timer')}${clock(left(t))}</button>`)}`;
 
 function ring() {
   navigator.vibrate?.([300, 150, 300, 150, 300]);
@@ -50,25 +68,54 @@ function ring() {
     }
   } catch { /* no audio: the snackbar and vibration remain */ }
 }
+// Outside the cooking mode (closed, or after a reload) running timers sit in a strip at the top
+// that pushes the page down (body.has-timers), so it covers nothing.
+function timerBar() {
+  let bar = document.getElementById('timerbar');
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'timerbar';
+    bar.className = 'timers';
+    document.body.append(bar);
+  }
+  return bar;
+}
+function renderTimers() {
+  const box = $('#timers');
+  if (box) box.innerHTML = String(timerChips());
+  const bar = timerBar();
+  bar.hidden = !timers.length || !!cook;
+  bar.innerHTML = bar.hidden ? '' : String(timerChips());
+  document.body.classList.toggle('has-timers', !bar.hidden);
+}
 function tick() {
-  for (const t of timers.filter((x) => !left(x))) {
+  const ended = timers.filter((x) => !left(x));
+  for (const t of ended) {
     ring();
     toast(`Timer „${t.label}“ ist abgelaufen.`, { ms: 15000 });
   }
   timers = timers.filter((t) => left(t));
-  const box = $('#timers');
-  if (box) box.innerHTML = String(timerChips());
+  if (ended.length) saveTimers();
+  renderTimers();
   if (!timers.length) ticker = clearInterval(ticker);
 }
-on('startTimer', (el) => {
-  timers.push({ id: nextTimer++, label: el.dataset.label, end: Date.now() + el.dataset.seconds * 1000 });
+const runTimers = () => {
   ticker ||= setInterval(tick, 1000);
   tick();
+};
+on('startTimer', (el) => {
+  timers.push({ id: nextTimer++, label: el.dataset.label, end: Date.now() + el.dataset.seconds * 1000 });
+  saveTimers();
+  runTimers();
 });
 on('stopTimer', (el) => {
   timers = timers.filter((t) => t.id !== +el.dataset.id);
+  saveTimers();
   tick();
 });
+// Timers from before a reload; also when the add-on page was in the background meanwhile.
+if (timers.length) runTimers();
+document.addEventListener('visibilitychange', () => { if (!document.hidden && timers.length) runTimers(); });
 
 async function keepAwake() {
   if (lock || !navigator.wakeLock) return;
@@ -83,6 +130,7 @@ function letSleep() {
   cook = null;
   lock?.release().catch(() => {});
   lock = null;
+  renderTimers();
 }
 // The browser drops the lock when the page is hidden; take it again on return.
 document.addEventListener('visibilitychange', () => { if (cook && !document.hidden) keepAwake(); });
@@ -113,6 +161,7 @@ function show() {
         ? html`<button class="btn" data-act="stopCooking" data-id="${r.id}">${icon('check')}Fertig</button>`
         : html`<button class="btn" data-act="cookStep" data-delta="1">Weiter${icon('next')}</button>`}
     </div>`, { cls: 'cooking' });
+  renderTimers();
 }
 
 on('cook', async (el) => {

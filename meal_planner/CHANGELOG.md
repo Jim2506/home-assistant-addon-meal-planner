@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.22.0
+
+- Cooking timers survive closing the cooking mode or reloading the app: they show in a strip at the top and ring even if they ended while the app was closed.
+- Shopping list: when one recipe needs an amount and another the same ingredient "nach Belieben", the row shows both, e.g. "1 Bund + n.B." (also in the HA to-do list).
+- Two automation blueprints: "Was gibt es heute?" (morning notification with today's meals) and "Ans Auftauen erinnern" (evening reminder of tomorrow's frozen ingredients). Import links in the documentation.
+- The plan sensors have new attributes `frozen` and `meat_fish` with the ingredients of the categories "Tiefkühl" and "Fleisch & Fisch".
+
 ## 0.21.0
 
 - Shopping list in store order: fruit and vegetables first, then bread, dry goods, tins, spices and drinks, with meat, dairy and frozen goods at the end.

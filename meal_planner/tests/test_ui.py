@@ -1064,3 +1064,41 @@ def test_frequent_items_and_store_order(open_page, client):
     pg.click(".frequent >> text=Klopapier")
     expect(row(pg, "Klopapier")).to_have_count(1)
     expect(pg.locator(".frequent .chip")).to_have_text(["Äpfel"])
+
+
+# --- Batch 3: timers survive a reload, "n.B." next to an amount ------------------------------------
+
+def test_timer_survives_a_reload(open_page, client):
+    client.post("/api/recipes", json={"title": "Reis", "servings": 2, "steps": ["Reis 20 Minuten quellen lassen", "Servieren"],
+                                      "ingredients": [{"name": "Reis", "amount": 200, "unit": "g"}]})
+    pg = open_page()
+    pg.locator(".tile", has_text="Alle Rezepte").click()
+    pg.locator(".card").click()
+    pg.click("dialog >> text=Kochmodus")
+    pg.click("dialog >> text=Timer 20 Min.")
+    expect(pg.locator("#timers .timer")).to_contain_text(re.compile(r"^\s*(20:00|19:5\d)"))
+    expect(pg.locator("#timerbar")).to_be_hidden()  # the cooking mode shows it in its header
+    pg.reload()
+    expect(pg.locator("#timerbar .timer")).to_contain_text(re.compile(r"19:\d\d"))
+    pg.click("#timerbar .timer")  # stops it
+    expect(pg.locator("#timerbar")).to_be_hidden()
+    pg.reload()
+    pg.wait_for_timeout(1500)
+    expect(pg.locator("#timerbar .timer")).to_have_count(0)
+
+
+def test_timer_that_ended_while_closed_rings_on_return(open_page):
+    pg = open_page()
+    pg.evaluate("localStorage.setItem('cookTimers', JSON.stringify([{id: 1, label: '5 Min.', end: Date.now() - 1000}]))")
+    pg.reload()
+    expect(pg.locator("#toast")).to_contain_text("Timer „5 Min.“ ist abgelaufen.")
+    assert pg.evaluate("localStorage.getItem('cookTimers')") is None
+
+
+def test_to_taste_next_to_an_amount(open_page, client):
+    for title, amount in (("Tabouleh", 1), ("Suppe", None)):
+        rid = seed_recipe(client, title, ingredients=[{"name": "Petersilie", "amount": amount, "unit": "Bund", "category": "Obst & Gemüse"}])
+        client.post("/api/shopping/recipes", json={"recipe_id": rid})
+    pg = open_page()
+    pg.click("nav >> text=Einkaufsliste")
+    expect(row(pg, "Petersilie").locator(".q")).to_have_text("1 Bund + n.B.")

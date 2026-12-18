@@ -61,7 +61,7 @@ Die App startet im Reiter **Sammlungen**. Er zeigt alle Sammlungen als Kacheln m
 - **Umbenennen oder löschen:** Sammlung öffnen → **⋮** (oben rechts). Beim Löschen wandern die Rezepte nach „Unsortiert“; „Unsortiert“ selbst bleibt immer bestehen.
 - **Portionen umrechnen:** Im Rezept mit **−** und **+** neben den Portionen; die Mengen werden sofort umgerechnet. **Einplanen** und **Einkaufsliste** übernehmen die angezeigten Portionen, das Rezept selbst bleibt unverändert.
 - **Einplanen:** Rezept öffnen → **Einplanen**, einen oder mehrere Tage (heute bis in zwei Wochen) antippen und die Portionen pro Tag wählen. **Zum Planer** springt danach in die passende Woche. Mehr zu mehreren Tagen und Meal Prep unter [Planer](#planer).
-- **Kochmodus:** Rezept öffnen → **Kochmodus** neben „Zubereitung“. Zeigt einen Schritt nach dem anderen in großer Schrift, mit **Weiter** und **Zurück**; die Zutaten lassen sich aufklappen. Solange der Kochmodus offen ist, bleibt der Bildschirm an (wenn Browser bzw. App das unterstützen). Steht in einem Schritt eine Zeit („20 Minuten köcheln“), startet **Timer 20 Min.** einen Timer. Er läuft weiter, wenn du zum nächsten Schritt gehst, steht oben rechts und klingelt bzw. vibriert am Ende; antippen beendet ihn. Bei „10–12 Minuten“ läuft er bis zur kürzeren Zeit. Timer laufen nur, solange der Essensplaner geöffnet ist.
+- **Kochmodus:** Rezept öffnen → **Kochmodus** neben „Zubereitung“. Zeigt einen Schritt nach dem anderen in großer Schrift, mit **Weiter** und **Zurück**; die Zutaten lassen sich aufklappen. Solange der Kochmodus offen ist, bleibt der Bildschirm an (wenn Browser bzw. App das unterstützen). Steht in einem Schritt eine Zeit („20 Minuten köcheln“), startet **Timer 20 Min.** einen Timer. Er läuft weiter, wenn du zum nächsten Schritt gehst, steht oben rechts und klingelt bzw. vibriert am Ende; antippen beendet ihn. Bei „10–12 Minuten“ läuft er bis zur kürzeren Zeit. Schließt du den Kochmodus oder lädt die App neu, läuft der Timer weiter und steht oben über der Seite. Ist er abgelaufen, während der Essensplaner geschlossen war, klingelt er beim nächsten Öffnen. Timer gelten nur auf dem Gerät, auf dem sie gestartet wurden.
 - **Notizen:** Rezept öffnen → **Notiz hinzufügen**, z. B. „Beim nächsten Mal weniger Salz“. Die Notiz steht oben im Rezept und im Kochmodus; antippen ändert sie.
 - **Schlagwörter:** Im Editor unter **Schlagwörter** mit Komma getrennt eintragen, z. B. „schnell, vegetarisch“. Ein Rezept bleibt in einer Sammlung, kann aber beliebig viele Schlagwörter haben. In einer Sammlung filtern die Schlagwort-Chips oben; die Suche findet Schlagwörter auch.
 - **Rezept verschieben:** Rezept öffnen → Stift (**Bearbeiten**) → Sammlung ändern.
@@ -117,7 +117,7 @@ Für längere Rezepte geht es oft schneller, den Text in das Textfeld beim Impor
 - Was du oft von Hand hinzufügst (z. B. Klopapier), steht unten als Vorschlag; antippen setzt es auf die Liste.
 - Die Liste ist grob wie ein Supermarkt sortiert: Obst und Gemüse zuerst, dann Brot, Trockenes und Konserven, Gewürze, Getränke, und am Ende Fleisch, Kühlregal und Tiefkühl.
 
-Mengen werden auf die Portionen umgerechnet und gleiche Zutaten zusammengefasst. Dieselbe Zutat in verschiedenen Einheiten steht in einer Zeile; Löffel werden dabei wenn möglich umgerechnet (Milch 100 ml + 2 EL = 130 ml, Butter 50 g + 2 EL = 80 g), sonst steht z. B. „50 g + 2 EL“ da. Ein Haken hakt alles ab. Abgehakte Einträge bleiben abgehakt, außer ein neu hinzugefügtes Rezept braucht mehr davon. Der Papierkorb bei **Erledigt** räumt abgehakte Einträge weg, **Liste leeren** entfernt alles. Von Hand hinzugefügte Artikel bleiben erhalten, bis sie abgehakt und weggeräumt werden.
+Mengen werden auf die Portionen umgerechnet und gleiche Zutaten zusammengefasst. Dieselbe Zutat in verschiedenen Einheiten steht in einer Zeile; Löffel werden dabei wenn möglich umgerechnet (Milch 100 ml + 2 EL = 130 ml, Butter 50 g + 2 EL = 80 g), sonst steht z. B. „50 g + 2 EL“ da. Ein Haken hakt alles ab. Braucht ein Rezept eine Menge und ein anderes dieselbe Zutat „nach Belieben“, steht beides da, z. B. „1 Bund + n.B.“. Abgehakte Einträge bleiben abgehakt, außer ein neu hinzugefügtes Rezept braucht mehr davon. Der Papierkorb bei **Erledigt** räumt abgehakte Einträge weg, **Liste leeren** entfernt alles. Von Hand hinzugefügte Artikel bleiben erhalten, bis sie abgehakt und weggeräumt werden.
 
 ## Einkaufsliste in Home Assistant
 
@@ -135,9 +135,18 @@ Danach gilt in beide Richtungen:
 
 ## Plan in Home Assistant
 
-Das Add-on legt zwei Sensoren an: `sensor.essensplaner_heute` und `sensor.essensplaner_morgen`. Ihr Zustand sind die geplanten Gerichte, z. B. „Linsensuppe, Pfannkuchen“, oder „Nichts geplant“. Die Attribute enthalten das Datum und jedes Gericht mit Mahlzeit und Portionen.
+Das Add-on legt zwei Sensoren an: `sensor.essensplaner_heute` und `sensor.essensplaner_morgen`. Ihr Zustand sind die geplanten Gerichte, z. B. „Linsensuppe, Pfannkuchen“, oder „Nichts geplant“. Die Attribute enthalten das Datum, jedes Gericht mit Mahlzeit und Portionen sowie unter `frozen` und `meat_fish` die Zutaten der Kategorien „Tiefkühl“ und „Fleisch & Fisch“ (ohne Reste-Tage).
 
 So lässt sich der Plan auf einem Dashboard anzeigen (Karte **Entität**), per Sprache abfragen oder in Automationen nutzen, z. B. als morgendliche Benachrichtigung „Heute gibt es …“. Die Sensoren werden nach jeder Änderung im Planer und alle zehn Minuten aktualisiert. Nach einem Neustart von Home Assistant fehlen sie kurz, bis das Add-on sie wieder schreibt (höchstens zehn Minuten). Abschalten über die Option `plan_sensors`.
+
+### Fertige Automationen
+
+Zwei Vorlagen (Blueprints) lassen sich mit einem Klick in Home Assistant übernehmen. Danach unter **Einstellungen → Automationen & Szenen → Blueprints** die Vorlage antippen, das Handy und die Uhrzeit wählen und speichern.
+
+- **Was gibt es heute?** Benachrichtigung zu einer festen Uhrzeit (Standard 8 Uhr), z. B. „Mittag: Linsensuppe · Abend: Chili (Reste)“. Ist nichts geplant, kommt nichts. [Blueprint übernehmen](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FJim2506%2Fhome-assistant-addon-meal-planner%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fessensplaner%2Fheute.yaml)
+- **Ans Auftauen erinnern:** Am Vorabend (Standard 20 Uhr) eine Erinnerung, was für die Gerichte von morgen aus dem Tiefkühler muss, z. B. „Hähnchenbrust, Erbsen (Gyros-Bowl)“. Berücksichtigt Zutaten der Kategorie „Tiefkühl“ und, abschaltbar, „Fleisch & Fisch“. [Blueprint übernehmen](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FJim2506%2Fhome-assistant-addon-meal-planner%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fessensplaner%2Fauftauen.yaml)
+
+Die Vorlagen brauchen eingeschaltete Sensoren (`plan_sensors`) und die Home-Assistant-App auf dem Handy.
 
 ## Einkaufen ohne Empfang
 

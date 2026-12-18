@@ -38,7 +38,7 @@ def fmt(amount, unit):
 
 
 def our_items(rows):
-    """Shopping rows (name, amount, unit, note, checked, manual) -> {lname: {name, description, checked}},
+    """Shopping rows (name, amount, unit, note, to_taste, checked, manual) -> {lname: {name, description, checked}},
     grouped by name like the list in the app: one row, all units, done when all are checked."""
     groups = {}
     for r in rows:
@@ -46,7 +46,10 @@ def our_items(rows):
     items = {}
     for key, members in groups.items():
         lead = next((m for m in members if not m["manual"]), members[0])
-        quantity = " + ".join(fmt(m["amount"], m["unit"]) for m in members if not (m["manual"] and m["amount"] is None))
+        parts = [fmt(m["amount"], m["unit"]) for m in members if not (m["manual"] and m["amount"] is None)]
+        if any(m.get("to_taste") for m in members):
+            parts.append(fmt(None, None))
+        quantity = " + ".join(dict.fromkeys(parts))  # "n.B." once
         notes = list(dict.fromkeys(n for m in members for n in (m["note"] or "").split(", ") if n))
         items[key] = {
             "name": lead["name"].strip(),
