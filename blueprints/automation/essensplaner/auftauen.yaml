@@ -1,0 +1,63 @@
+# Evening reminder to take tomorrow's frozen ingredients out of the freezer, from the attributes
+# "frozen" and "meat_fish" of sensor.essensplaner_morgen (decision 0032).
+blueprint:
+  name: "Essensplaner: Ans Auftauen erinnern"
+  description: >-
+    Erinnert am Vorabend daran, Zutaten für die Gerichte von morgen aus dem Tiefkühler zu
+    nehmen, z. B. „Hähnchenbrust, Erbsen (Hähnchen-Gyros-Bowl)“. Berücksichtigt Zutaten der
+    Kategorie „Tiefkühl“ und auf Wunsch „Fleisch & Fisch“; Reste-Tage brauchen nichts.
+    Gibt es nichts aufzutauen, kommt keine Nachricht. Braucht das Add-on Essensplaner mit
+    eingeschalteter Option „Plan als Sensoren“.
+  domain: automation
+  source_url: https://github.com/Jim2506/home-assistant-addon-meal-planner/blob/main/blueprints/automation/essensplaner/auftauen.yaml
+  input:
+    notify_device:
+      name: Handy
+      description: Gerät mit der Home-Assistant-App, das die Erinnerung bekommt.
+      selector:
+        device:
+          filter:
+            - integration: mobile_app
+    time:
+      name: Uhrzeit
+      default: "20:00:00"
+      selector:
+        time: {}
+    include_meat:
+      name: Fleisch und Fisch einbeziehen
+      description: Auch an Fleisch und Fisch erinnern (liegt oft eingefroren im Tiefkühler).
+      default: true
+      selector:
+        boolean: {}
+
+mode: single
+
+variables:
+  include_meat: !input include_meat
+  thaw: >-
+    {% set frozen = state_attr('sensor.essensplaner_morgen', 'frozen') or [] %}
+    {% set meat = state_attr('sensor.essensplaner_morgen', 'meat_fish') or [] %}
+    {{ (frozen + (meat if include_meat else [])) | unique | list }}
+  dishes: >-
+    {% set ns = namespace(titles=[]) %}
+    {% for m in state_attr('sensor.essensplaner_morgen', 'meals') or [] %}
+      {% if (m.frozen or []) + ((m.meat_fish or []) if include_meat else []) %}
+        {% set ns.titles = ns.titles + [m.title] %}
+      {% endif %}
+    {% endfor %}
+    {{ ns.titles | join(', ') }}
+
+triggers:
+  - trigger: time
+    at: !input time
+
+conditions:
+  - condition: template
+    value_template: "{{ thaw | count > 0 }}"
+
+actions:
+  - domain: mobile_app
+    type: notify
+    device_id: !input notify_device
+    title: Für morgen auftauen
+    message: "{{ thaw | join(', ') }} ({{ dishes }})"

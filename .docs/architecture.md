@@ -26,7 +26,7 @@ One container, one process. The add-on is reachable only through HA ingress (no 
 | Share import | `homeassistant_api: true`, `app/share.py` | Subscribes to `mobile_app.share` via `ws://supervisor/core/websocket` (only when `SUPERVISOR_TOKEN` is set), imports shared links, reports via `persistent_notification` ([0018](decisions/0018-share-import.md)). |
 | yt-dlp updates | `update_ytdlp` option, `app/updater.py` | Inside HA: `pip install --upgrade yt-dlp` 30 s after start and daily, logged to the add-on log ([0021](decisions/0021-ytdlp-self-update.md)). |
 | To-do sync | `todo_entity` option, `app/todo_sync.py` | Inside HA: two-way sync of the shopping list with an HA to-do list via `todo.*` services over REST, every 15 s and after each change ([0022](decisions/0022-todo-sync.md)). |
-| Plan sensors | `plan_sensors` option, `app/ha_sensors.py` | Inside HA: `sensor.essensplaner_heute` / `_morgen` with today's and tomorrow's meals via `POST /api/states/…`, after each plan/recipe change and every 10 min ([0031](decisions/0031-plan-sensors.md)). |
+| Plan sensors | `plan_sensors` option, `app/ha_sensors.py` | Inside HA: `sensor.essensplaner_heute` / `_morgen` with today's and tomorrow's meals via `POST /api/states/…`, after each plan/recipe change and every 10 min; attributes `meals`, `frozen`, `meat_fish` ([0031](decisions/0031-plan-sensors.md)). Blueprints using them: `blueprints/automation/essensplaner/` ([0032](decisions/0032-timers-to-taste-blueprints.md)). |
 | Option labels | `translations/de.yaml` | German. |
 
 ## Data model (SQLite)
@@ -37,7 +37,7 @@ One container, one process. The add-on is reachable only through HA ingress (no 
 | `collections` | `id, name` | Registry of collection names, `UNIQUE COLLATE NOCASE`; "Unsortiert" always exists ([0011](decisions/0011-collections.md)). |
 | `plan` | `id, day, recipe_id, servings, leftover_of, meal` | `day` is ISO `YYYY-MM-DD`. Deleted with its recipe. `leftover_of`: id of the cook day whose leftovers this entry eats (meal prep, [0028](decisions/0028-multi-day-planning.md)); such entries aren't shopped for. `meal`: "Frühstück", "Mittag", "Abend" or NULL ([0030](decisions/0030-kitchen-batch-2.md)). |
 | `shopping_recipes` | `id, plan_id, recipe_id, servings, excluded` | Recipes on the shopping list. `plan_id` UNIQUE, NULL when added from the collections. Deleted with its plan entry or recipe. `excluded`: JSON list of casefolded ingredient names left off for this entry ([0027](decisions/0027-check-dialog-pantry.md)). |
-| `shopping` | `id, name, amount, unit, category, note, checked, manual, cleared` | `manual=1`: added by hand, never touched by rebuilds. `manual=0`: derived from `shopping_recipes`. `cleared=1`: derived item hidden via "clear checked". `note`: the recipes' ingredient notes, distinct, comma-separated (shows variants like "light"). |
+| `shopping` | `id, name, amount, unit, category, note, to_taste, checked, manual, cleared` | `manual=1`: added by hand, never touched by rebuilds. `manual=0`: derived from `shopping_recipes`. `cleared=1`: derived item hidden via "clear checked". `note`: the recipes' ingredient notes, distinct, comma-separated (shows variants like "light"). `to_taste=1`: besides the amount, a recipe wants it "n.B." in the same unit ("1 Bund + n.B.", [0032](decisions/0032-timers-to-taste-blueprints.md)). |
 | `pantry` | `key, name` | Pantry staples ("habe ich immer da"), `key` = casefolded name; left off by default when a recipe goes on the list ([0027](decisions/0027-check-dialog-pantry.md)). |
 | `import_jobs` | `id, url, source, status, recipe_id, title, error, warnings` | Background imports (`source` app / share); running jobs become failed at start; the last 20 finished ones are kept ([0030](decisions/0030-kitchen-batch-2.md)). |
 | `manual_history` | `key, name, count` | How often an item was added by hand (`key` = casefolded name), for the "frequent" chips. |
@@ -121,7 +121,7 @@ js/views/collections.js    Sammlungen tab (start tab): grid, collection view, se
 js/views/planner.js        Planer tab
 js/views/recipe.js         recipe detail, plan dialog (several days, meal prep), editor, import dialog
 js/views/check.js          "Was brauchst du?" dialog before a recipe goes on the list; pantry toggles (0027)
-js/views/cook.js           cooking mode: one step at a time, full screen, Screen Wake Lock, timers from durations in steps
+js/views/cook.js           cooking mode: one step at a time, full screen, Screen Wake Lock, timers from durations in steps (kept in localStorage, strip at the top outside cooking mode)
 js/views/ingredients.js    Zutaten page (from Sammlungen): pantry staples, merge/rename ingredients
 js/views/shopping.js       Einkaufsliste tab, polling
 ```

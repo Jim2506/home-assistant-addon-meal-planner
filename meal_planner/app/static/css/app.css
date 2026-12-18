@@ -364,6 +364,13 @@ label.row.toggle small { display: block; }
 .cook-hd { display: flex; align-items: center; gap: 8px; margin: -8px -8px 8px; color: var(--secondary-text-color); }
 .timers { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
 .chip.timer { margin: 0; font-variant-numeric: tabular-nums; }
+#timerbar {
+  position: fixed; inset: 0 0 auto; z-index: 5; justify-content: center; margin: 0;
+  padding: calc(env(safe-area-inset-top) + 8px) 12px 8px; background: var(--primary-background-color); border-bottom: 1px solid var(--divider-color);
+}
+/* no scroll anchoring: the browser would otherwise scroll by the strip's height when it appears */
+body.has-timers { padding-top: calc(env(safe-area-inset-top) + 53px); overflow-anchor: none; }
+#timerbar[hidden] { display: none; }
 .cook-step { flex: 1; font-size: 24px; line-height: 1.45; margin: 16px 0; }
 .cook-ing { margin: 0 0 8px; }
 .cook-ing .ingredients { margin: 0 16px 8px; border-top: 0; }

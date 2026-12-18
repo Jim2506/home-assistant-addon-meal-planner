@@ -85,6 +85,12 @@ def test_our_items_group_by_name_with_quantity_and_notes():
     }
 
 
+def test_our_items_mention_to_taste_next_to_the_amount():
+    rows = [dict(name="Petersilie", amount=1, unit="Bund", note=None, to_taste=1, checked=0, manual=0),
+            dict(name="petersilie", amount=None, unit=None, note=None, to_taste=0, checked=0, manual=0)]
+    assert our_items(rows)["petersilie"]["description"] == "1 Bund + n.B."  # once, not twice
+
+
 def test_their_items_ignore_duplicates_and_empty_names():
     items = their_items([{"uid": "1", "summary": "Milch", "status": "completed"},
                          {"uid": "2", "summary": " milch", "status": "needs_action"},

@@ -182,6 +182,9 @@ MIGRATIONS = (
     # The household's own notes on a recipe ("next time less salt").
     ("recipes.notes", lambda c: ensure_column(c, "recipes", "notes", "notes TEXT")),
     ("ingredients: preparation hints out of the note", move_prep_hints),
+    # Derived item that also has a recipe asking for "n.B." in the same unit ("1 Bund + n.B.").
+    # Filled by the next rebuild of the list (decision 0032).
+    ("shopping.to_taste", lambda c: ensure_column(c, "shopping", "to_taste", "to_taste INTEGER DEFAULT 0")),
 )
 
 
@@ -397,7 +400,7 @@ class TodoStore:
 
     @staticmethod
     def read():
-        return q("SELECT name,amount,unit,note,checked,manual FROM shopping WHERE cleared=0")
+        return q("SELECT name,amount,unit,note,to_taste,checked,manual FROM shopping WHERE cleared=0")
 
     @staticmethod
     def check(lname, checked):
@@ -443,10 +446,18 @@ def log_instagram_login():
         log.info("Instagram login: none (imports work without one until Instagram asks for a login)")
 
 
+THAW_CATEGORIES = {"frozen": "Tiefkühl", "meat_fish": "Fleisch & Fisch"}
+
+
 def plan_of_day(day):
-    """The meals of one day for the HA sensors."""
-    return [{"title": r["title"], "meal": r["meal"], "servings": r["servings"], "leftover": bool(r["leftover_of"])}
-            for r in get_plan(day, 1)]
+    """The meals of one day for the HA sensors; frozen / meat_fish: what may need thawing (not for leftovers)."""
+    meals = []
+    for r in get_plan(day, 1):
+        leftover = bool(r["leftover_of"])
+        ings = [] if leftover else recipe(r["recipe_id"])["ingredients"]
+        meals.append({"title": r["title"], "meal": r["meal"], "servings": r["servings"], "leftover": leftover,
+                      **{key: [i["name"] for i in ings if i.get("category") == cat] for key, cat in THAW_CATEGORIES.items()}})
+    return meals
 
 
 @asynccontextmanager
@@ -1067,7 +1078,8 @@ CAT_ORDER = {c: n for n, c in enumerate(importer.CATEGORIES)}
 def aggregate(entries):
     """Sum ingredients over entries {ps: wanted servings, rs: recipe servings, ingredients, excluded};
     kg/l become g/ml. Keyed by (lowercased name, unit). Notes ("light", "Bio") are collected
-    without duplicates, so variants moved to the note stay visible on the list."""
+    without duplicates, so variants moved to the note stay visible on the list. to_taste: an amount
+    plus at least one "n.B." in the same unit, so the hint isn't swallowed by the sum."""
     agg = {}
     for p in entries:
         f = (p["ps"] or p["rs"] or 1) / (p["rs"] or 1)
@@ -1082,13 +1094,17 @@ def aggregate(entries):
             e = agg.setdefault(
                 (i["name"].strip().lower(), unit),
                 {"name": i["name"].strip(), "amount": None, "unit": unit,
-                 "category": i.get("category") or "Sonstiges", "note": None},
+                 "category": i.get("category") or "Sonstiges", "note": None, "to_taste": False},
             )
             if amt is not None:
                 e["amount"] = round((e["amount"] or 0) + amt * f, 1)
+            else:
+                e["to_taste"] = True
             note = (i.get("note") or "").strip()
             if note and note.lower() not in [n.lower() for n in (e["note"] or "").split(", ") if n]:
                 e["note"] = f'{e["note"]}, {note}' if e["note"] else note
+    for e in agg.values():
+        e["to_taste"] = e["to_taste"] and e["amount"] is not None  # only "n.B." anyway: nothing to add
     return agg
 
 
@@ -1117,8 +1133,8 @@ def rebuild_list(c):
     for k, e in agg.items():
         o = old.get(k)
         keep = o is not None and not needs_more(o["amount"], e["amount"])
-        run(c, "INSERT INTO shopping(name,amount,unit,category,note,checked,cleared) VALUES(?,?,?,?,?,?,?)",
-            e["name"], e["amount"], e["unit"], e["category"], e["note"],
+        run(c, "INSERT INTO shopping(name,amount,unit,category,note,to_taste,checked,cleared) VALUES(?,?,?,?,?,?,?,?)",
+            e["name"], e["amount"], e["unit"], e["category"], e["note"], int(e["to_taste"]),
             o["checked"] if keep else 0, o["cleared"] if keep else 0)
 
 
@@ -1134,7 +1150,7 @@ def shopping():
             "JOIN recipes r ON r.id=s.recipe_id LEFT JOIN plan p ON p.id=s.plan_id "
             "ORDER BY p.day IS NULL, p.day, s.id",
         )
-        items = run(c, "SELECT id,name,amount,unit,category,note,checked,manual FROM shopping WHERE cleared=0")
+        items = run(c, "SELECT id,name,amount,unit,category,note,to_taste,checked,manual FROM shopping WHERE cleared=0")
         staples = pantry_names(c)
         history = run(c, "SELECT key,name FROM manual_history WHERE count>=? ORDER BY count DESC, name", FREQUENT_MIN)
     on_list = {i["name"].strip().casefold() for i in items}

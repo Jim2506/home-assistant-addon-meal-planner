@@ -1,0 +1,47 @@
+# Morning notification with today's meals from sensor.essensplaner_heute (decision 0032).
+blueprint:
+  name: "Essensplaner: Was gibt es heute?"
+  description: >-
+    Schickt zu einer festen Uhrzeit eine Benachrichtigung aufs Handy, was heute laut
+    Essensplaner auf dem Plan steht, z. B. „Mittag: Linsensuppe · Abend: Flammkuchen“.
+    Ist nichts geplant, kommt keine Nachricht. Braucht das Add-on Essensplaner mit
+    eingeschalteter Option „Plan als Sensoren“.
+  domain: automation
+  source_url: https://github.com/Jim2506/home-assistant-addon-meal-planner/blob/main/blueprints/automation/essensplaner/heute.yaml
+  input:
+    notify_device:
+      name: Handy
+      description: Gerät mit der Home-Assistant-App, das die Nachricht bekommt.
+      selector:
+        device:
+          filter:
+            - integration: mobile_app
+    time:
+      name: Uhrzeit
+      default: "08:00:00"
+      selector:
+        time: {}
+
+mode: single
+
+triggers:
+  - trigger: time
+    at: !input time
+
+conditions:
+  - condition: template
+    value_template: >-
+      {{ states('sensor.essensplaner_heute') not in ['Nichts geplant', 'unknown', 'unavailable'] }}
+
+actions:
+  - domain: mobile_app
+    type: notify
+    device_id: !input notify_device
+    title: Heute gibt es
+    message: >-
+      {% set ns = namespace(parts=[]) %}
+      {% for m in state_attr('sensor.essensplaner_heute', 'meals') or [] %}
+        {% set title = m.title ~ (' (Reste)' if m.leftover else '') %}
+        {% set ns.parts = ns.parts + [(m.meal ~ ': ' if m.meal else '') ~ title] %}
+      {% endfor %}
+      {{ ns.parts | join(' · ') if ns.parts else states('sensor.essensplaner_heute') }}

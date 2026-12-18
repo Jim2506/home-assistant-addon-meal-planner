@@ -10,7 +10,7 @@ DAY = date(2026, 12, 21)
 
 def test_state_lists_titles_or_says_nothing_planned():
     meals = [{"title": "Curry", "meal": "Abend", "servings": 2, "leftover": False}]
-    assert sensor_state(meals) == ("Curry", {"meals": meals, "count": 1})
+    assert sensor_state(meals) == ("Curry", {"meals": meals, "count": 1, "frozen": [], "meat_fish": []})
     assert sensor_state([])[0] == "Nichts geplant"
     long_state, _ = sensor_state([{"title": "x" * 300}])
     assert len(long_state) == 255 and long_state.endswith("…")
@@ -55,7 +55,22 @@ def test_failed_publish_does_not_stop_the_loop(caplog):
 def test_plan_of_day_feeds_the_sensors(client, make_recipe):
     rid = make_recipe("Curry")
     client.post("/api/plan", json={"day": date.today().isoformat(), "recipe_id": rid, "meal": "Abend", "servings": 3})
-    assert main.plan_of_day(date.today()) == [{"title": "Curry", "meal": "Abend", "servings": 3, "leftover": False}]
+    assert main.plan_of_day(date.today()) == [{"title": "Curry", "meal": "Abend", "servings": 3, "leftover": False,
+                                               "frozen": [], "meat_fish": []}]
+
+
+def test_what_to_thaw_for_a_day(client, make_recipe):
+    rid = make_recipe("Gyros-Bowl", ings=[("Hähnchenbrust", 400, "g", "Fleisch & Fisch"), ("Erbsen", 200, "g", "Tiefkühl"),
+                                          ("Reis", 150, "g", "Nudeln, Reis & Getreide")])
+    other = make_recipe("Lachs", ings=[("Lachsfilet", 2, "Stk.", "Fleisch & Fisch"), ("Erbsen", 100, "g", "Tiefkühl")])
+    tomorrow = date.today() + timedelta(days=1)
+    client.post("/api/plan", json={"days": [date.today().isoformat(), tomorrow.isoformat()], "recipe_id": rid, "meal_prep": True})
+    client.post("/api/plan", json={"day": tomorrow.isoformat(), "recipe_id": other})
+    assert main.plan_of_day(date.today())[0]["frozen"] == ["Erbsen"]
+    meals = main.plan_of_day(tomorrow)
+    assert [(m["title"], m["leftover"], m["meat_fish"]) for m in meals] == [("Gyros-Bowl", True, []), ("Lachs", False, ["Lachsfilet"])]
+    _, attributes = sensor_state(meals + [{"title": "x", "frozen": ["Erbsen"], "meat_fish": []}])
+    assert attributes["frozen"] == ["Erbsen"] and attributes["meat_fish"] == ["Lachsfilet"]  # leftovers need no thawing
 
 
 def test_plan_changes_wake_the_sensors(client, make_recipe, monkeypatch):

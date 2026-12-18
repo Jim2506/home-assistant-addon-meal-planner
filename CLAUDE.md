@@ -15,6 +15,7 @@ Architecture, data model and API: [.docs/architecture.md](.docs/architecture.md)
 
 ```
 repository.yaml            HA add-on repository manifest
+blueprints/                HA automation blueprints using the plan sensors (imported by URL from GitHub)
 screenshots/               README screenshots (sample data, 390 px phone viewport at 2x)
 meal_planner/
   config.yaml              add-on manifest (slug, ingress, options schema, version)

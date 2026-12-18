@@ -92,8 +92,11 @@ function groupItems(items) {
     return {
       name: lead.name,
       category: lead.category,
-      quantity: combineAmounts(lead.name, members.filter((i) => !(i.manual && i.amount == null)))
-        .map((i) => fmt(i.amount, i.unit)).filter(Boolean).join(' + '),
+      // to_taste: some recipe wants "n.B." of it on top of the amount (decision 0032)
+      quantity: [...new Set(combineAmounts(lead.name, [
+        ...members.filter((i) => !(i.manual && i.amount == null)),
+        ...(members.some((i) => i.to_taste) ? [{ amount: null, unit: null }] : []),
+      ]).map((i) => fmt(i.amount, i.unit)).filter(Boolean))].join(' + '),
       keys: members.map((i) => [i.name, i.unit ?? null]),
       checked: members.every((i) => i.checked),
       note: [...new Set(members.flatMap((i) => (i.note ? i.note.split(', ') : [])))].join(', '),
