@@ -2,65 +2,65 @@
 
 ## 0.9.0
 
-- Rezeptansicht neu: großes Bild, Portionen, Sammlung und Link zum Original auf einen Blick, Zutaten als Tabelle, nummerierte Schritte; **Einplanen** und **Einkaufsliste** bleiben unten immer sichtbar.
-- Auf dem Handy öffnen sich Dialoge als Blatt von unten über die ganze Breite.
-- Planer: kompaktere Tage mit „Heute“-Markierung, Schalter „Einkaufsliste“ / „Auf der Liste“ an jedem Gericht, Sprung zurück zu dieser Woche.
-- Gericht aus dem Plan nehmen lässt sich rückgängig machen.
-- Rezepte löschen jetzt im Editor statt über ein Symbol auf jeder Karte.
-- Rezepte ohne Bild zeigen den Anfangsbuchstaben auf einer eigenen Farbe.
-- Rückfragen und Hinweise erscheinen in der App statt als Browser-Fenster.
+- Redesigned recipe view: large picture; servings, collection and link to the original at a glance; ingredients as a table; numbered steps. **Einplanen** and **Einkaufsliste** stay visible at the bottom.
+- On phones, dialogs open as a full-width sheet from the bottom.
+- Planner: more compact days with a "Heute" badge, an "Einkaufsliste" / "Auf der Liste" toggle on every meal, and a link back to the current week.
+- Removing a meal from the plan can be undone.
+- Recipes are now deleted in the editor instead of via a button on every card.
+- Recipes without a picture show their first letter on a color of their own.
+- Confirmations and messages appear inside the app instead of as browser pop-ups.
 
 ## 0.8.0
 
-- Neues Aussehen passend zu Home Assistant: Farben und Hell-/Dunkelmodus kommen aus dem in Home Assistant eingestellten Design, ein Wechsel wirkt sofort.
-- Symbole wie in Home Assistant statt Emojis, größere Schaltflächen, Navigation mit Symbolen.
-- Einkaufsliste: große runde Haken links, Mengen rechtsbündig, Eingabefeld für neue Artikel bleibt über der Navigation sichtbar.
-- Planer: heutiger Tag hervorgehoben, „+“ direkt im Tageskopf.
-- Rezept-Editor: Zutatenname in eigener Zeile, damit er lesbar bleibt.
+- New look matching Home Assistant: colors and light/dark mode follow the theme set in Home Assistant, and switching themes takes effect immediately.
+- Icons as in Home Assistant instead of emojis, larger buttons, navigation with icons.
+- Shopping list: large round checks on the left, quantities right-aligned, the field for new items stays visible above the navigation.
+- Planner: today is highlighted, "+" sits directly in each day's header.
+- Recipe editor: ingredient name on its own line so it stays readable.
 
 ## 0.7.0
 
-- Links aus anderen Apps (z. B. Instagram) über „Teilen“ → „Home Assistant“ in der Companion-App importieren. Das Ergebnis erscheint als Benachrichtigung in Home Assistant.
+- Import links from other apps (e.g. Instagram) via Share → "Home Assistant" in the Companion app. The result appears as a notification in Home Assistant.
 
 ## 0.6.0
 
-- Rezepte mit 1–5 Sternen bewerten; die Bewertung steht auf den Rezeptkarten.
+- Rate recipes with 1–5 stars; the rating is shown on the recipe cards.
 
 ## 0.5.0
 
-- Neue Seite „Zutaten zusammenführen“ (unter Sammlungen): verschieden benannte gleiche Zutaten in allen Rezepten vereinheitlichen oder umbenennen.
+- New page "Zutaten zusammenführen" (under Sammlungen): unify or rename differently named ingredients across all recipes.
 
 ## 0.4.0
 
-- Beim Import werden schon vorhandene Zutatennamen wiederverwendet; Varianten wie „light“ landen im Hinweis.
-- Einkaufsliste: dieselbe Zutat in verschiedenen Einheiten steht in einer Zeile („50 g + 2 EL“) mit einem Haken.
+- Imports reuse ingredient names that already exist; variants such as "light" go into the note.
+- Shopping list: the same ingredient in different units is one row ("50 g + 2 EL") with one check.
 
 ## 0.3.1
 
-- Sammlung beim Import und im Editor aus einer Liste aller Sammlungen wählen, oder eine neue anlegen.
+- Pick the collection in the import dialog and the editor from a list of all collections, or create a new one.
 
 ## 0.3.0
 
-- Rezepte direkt aus der Sammlung einplanen (heute bis in zwei Wochen).
-- Neue Reihenfolge der Tabs: Sammlungen, Planer, Einkaufsliste; die App startet bei den Sammlungen.
+- Plan recipes directly from the collections (today up to two weeks ahead).
+- New tab order: Sammlungen, Planer, Einkaufsliste; the app starts on Sammlungen.
 
 ## 0.2.2
 
-- Behoben: Import brach nach 8 Sekunden mit „Keine Verbindung zu Home Assistant“ ab; er darf jetzt bis zu 5 Minuten dauern.
+- Fixed: imports aborted after 8 seconds with "Keine Verbindung zu Home Assistant"; they may now take up to 5 minutes.
 
 ## 0.2.1
 
-- Behoben: Import schlug mit neueren Claude-Modellen mit Fehler 400 (`tool_choice`) fehl.
+- Fixed: imports failed with newer Claude models with error 400 (`tool_choice`).
 
 ## 0.2.0
 
-- Neue Option `instagram_sessionid`: Instagram-Login über die Sitzungs-ID statt Cookie-Datei.
-- Verständliche Fehlermeldung, wenn der Instagram-Login fehlt oder abgelaufen ist.
+- New option `instagram_sessionid`: Instagram login via the session ID instead of a cookie file.
+- Clear error message when the Instagram login is missing or has expired.
 
 ## 0.1.0
 
-- Erste Version: Rezepte aus Instagram-Links, Rezeptseiten oder eingefügtem Text importieren (Claude wandelt sie in deutsche Rezepte um), Rezepte von Hand eingeben und bearbeiten.
-- Sammlungen mit Kachelübersicht und Suche über Titel und Zutaten.
-- Wochenplaner; geplante Gerichte einzeln oder die ganze Woche auf die Einkaufsliste setzen.
-- Einkaufsliste nach Supermarkt-Bereichen sortiert, auf mehreren Handys gleichzeitig nutzbar und auch ohne Empfang.
-- Eigener Eintrag „Essensplaner“ in der Seitenleiste von Home Assistant.
+- First version: import recipes from Instagram links, recipe web pages or pasted text (Claude turns them into German recipes); enter and edit recipes by hand.
+- Collections with a tile overview and search across titles and ingredients.
+- Weekly planner; put single meals or the whole week on the shopping list.
+- Shopping list sorted by supermarket section, usable on several phones at once and without reception.
+- Own "Essensplaner" entry in the Home Assistant sidebar.

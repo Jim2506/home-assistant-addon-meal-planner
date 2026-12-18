@@ -6,8 +6,8 @@ Architecture, data model and API: [.docs/architecture.md](.docs/architecture.md)
 
 ## Language convention
 
-- **English:** code, identifiers, comments, docstrings, commit messages, developer docs (this file, `.docs/`, root `README.md`), dev-facing CLI output of `app/importer.py`.
-- **German:** everything a user sees: UI text in `app/static/index.html`, error messages returned by the API (`HTTPException` details, `RuntimeError`s raised in the importer, since they reach the UI), add-on `name`/`description`/`panel_title`, `translations/de.yaml`, `meal_planner/DOCS.md`, `meal_planner/CHANGELOG.md`, category and unit names.
+- **English:** code, identifiers, comments, docstrings, commit messages, developer docs (this file, `.docs/`, root `README.md`), `meal_planner/CHANGELOG.md` (UI labels in it stay German, as they appear in the app), dev-facing CLI output of `app/importer.py`.
+- **German:** everything a user sees: UI text in `app/static/index.html`, error messages returned by the API (`HTTPException` details, `RuntimeError`s raised in the importer, since they reach the UI), add-on `name`/`description`/`panel_title`, `translations/de.yaml`, `meal_planner/DOCS.md`, category and unit names.
 - Request validation errors are translated centrally (`german_validation_error` + `FIELD_LABELS` in `main.py`); add a label for every new request field.
 - The LLM system prompt and tool schema in `importer.py` stay German on purpose (they steer German output). See [0002](.docs/decisions/0002-language.md).
 
@@ -20,7 +20,7 @@ meal_planner/
   Dockerfile, requirements.txt, requirements-dev.txt (adds pytest)
   pytest.ini
   DOCS.md                  shown in HA's Documentation tab (German)
-  CHANGELOG.md             shown in HA's changelog, one section per version (German)
+  CHANGELOG.md             shown in HA's changelog, one section per version (English)
   translations/de.yaml     option labels in the HA config UI (German)
   app/main.py              FastAPI app: API, SQLite, shopping-list aggregation
   app/importer.py          Instagram/web page fetch + Claude extraction; also a standalone CLI
@@ -32,7 +32,7 @@ meal_planner/
 ## Home Assistant rules
 
 - **Never change `slug`** (`meal_planner`) once installed: HA ties `/data` to it, so a new slug means losing the database.
-- **Bump `version`** in `meal_planner/config.yaml` for every change that should reach HA; otherwise HA does not rebuild. Add an entry for the new version at the top of `meal_planner/CHANGELOG.md` (German, user-facing; HA shows it in the add-on's changelog).
+- **Bump `version`** in `meal_planner/config.yaml` for every change that should reach HA; otherwise HA does not rebuild. Add an entry for the new version at the top of `meal_planner/CHANGELOG.md` (English, user-facing; HA shows it in the add-on's changelog).
 - The UI runs behind **ingress** under a dynamic path prefix: always use **relative** URLs (`api/...`, `thumbs/...`), never leading `/`.
 - Persistent data lives in `/data` (`meal_planner.db`, `thumbs/`); it is included in HA backups. Add-on options arrive in `/data/options.json`.
 - Schema changes: tables use `CREATE TABLE IF NOT EXISTS`; new columns on existing tables go through `ensure_column()` in `main.py` (runs at startup). Anything beyond adding columns needs a real migration.
