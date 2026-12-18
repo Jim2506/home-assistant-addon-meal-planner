@@ -436,3 +436,40 @@ def test_merge_into_a_different_name(open_page, client):
     pg.click("dialog button >> text=Zusammenführen")
     expect(pg.locator("#dlg")).to_contain_text("„Frühlingszwiebel“ in 1 Rezept angepasst.")
     assert sorted(i["name"] for i in client.get("/api/ingredients").json()) == ["Frühlingszwiebel", "Gurke"]
+
+
+# --- Rating --------------------------------------------------------------------------------
+
+def test_rate_recipe_in_detail_and_see_it_on_the_card(open_page, client):
+    rid = seed_recipe(client, "Linsensuppe")
+    rating = lambda: client.get(f"/api/recipes/{rid}").json()["rating"]
+    pg = open_page()
+    pg.locator(".tile", has_text="Alle Rezepte").click()
+    expect(pg.locator(".card .rating")).to_have_count(0)
+    pg.locator(".card", has_text="Linsensuppe").click()
+    expect(pg.locator(".stars button.on")).to_have_count(0)
+
+    pg.locator(".stars button").nth(3).click()
+    expect(pg.locator(".stars button.on")).to_have_count(4)
+    assert rating() == 4
+    expect(pg.locator(".card .rating")).to_have_text("★★★★")
+
+    pg.locator(".stars button").nth(1).click()
+    expect(pg.locator(".stars button.on")).to_have_count(2)
+    pg.locator(".stars button").nth(1).click()  # same rating again removes it
+    expect(pg.locator(".stars button.on")).to_have_count(0)
+    assert rating() is None
+    pg.click("dialog >> text=Schließen")
+    expect(pg.locator(".card .rating")).to_have_count(0)
+
+
+def test_rate_recipe_from_the_planner(open_page, client):
+    rid = seed_recipe(client, "Linsensuppe", servings=2)
+    client.post("/api/plan", json={"day": date.today().isoformat(), "recipe_id": rid, "servings": 4})
+    pg = open_page()
+    pg.click("nav >> text=Planer")
+    pg.locator(".card", has_text="Linsensuppe").click()
+    pg.locator(".stars button").nth(4).click()
+    expect(pg.locator(".stars button.on")).to_have_count(5)
+    expect(pg.locator("dialog small").first).to_contain_text("4 Portionen")  # still the planned servings
+    assert client.get(f"/api/recipes/{rid}").json()["rating"] == 5

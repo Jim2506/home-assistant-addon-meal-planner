@@ -13,7 +13,8 @@ async function showRecipe(id, servings) {
     ? html` · <a href="${r.source_url}" target="_blank" rel="noopener">Original ansehen</a>` : '';
   openDialog(html`
     ${r.thumbnail ? html`<img class="hero" src="${r.thumbnail}">` : ''}
-    <h3>${r.title}</h3><small>${servings || r.servings} Portionen${source}</small>
+    <h3 tabindex="-1" autofocus>${r.title}</h3><small>${servings || r.servings} Portionen${source}</small>
+    ${stars(r, servings)}
     <h4>Zutaten</h4>
     <ul>${r.ingredients.map((i) => html`<li><b>${i.amount == null ? '' : fmt(i.amount * factor, i.unit)}</b> ${i.name}${i.note ? html` <small>(${i.note})</small>` : ''}</li>`)}</ul>
     <h4>Zubereitung</h4>
@@ -24,6 +25,20 @@ async function showRecipe(id, servings) {
     <button class="g" data-act="closeDialog">Schließen</button>`);
 }
 on('showRecipe', (el) => showRecipe(+el.dataset.id, +el.dataset.servings || null));
+
+// Rating: 1-5 stars for the household; tapping the current rating removes it.
+const stars = (r, servings) => html`
+  <div class="stars" role="group" aria-label="Bewertung">${[1, 2, 3, 4, 5].map((n) => html`
+    <button class="${n <= (r.rating || 0) ? 'on' : ''}" data-act="rateRecipe" data-id="${r.id}" data-rating="${n}"
+      data-current="${r.rating ?? ''}" data-servings="${servings ?? ''}" title="${n} ${n === 1 ? 'Stern' : 'Sterne'}">★</button>`)}
+  </div>`;
+
+on('rateRecipe', async (el) => {
+  const rating = +el.dataset.rating === +el.dataset.current ? null : +el.dataset.rating;
+  await api(`recipes/${el.dataset.id}/rating`, 'PUT', { rating });
+  await showRecipe(+el.dataset.id, +el.dataset.servings || null);
+  return render(); // cards show the rating
+});
 
 // From the collections: put a recipe on the list without planning it.
 on('listRecipe', async (el) => {
