@@ -127,6 +127,26 @@ def test_manual_recipe_create_edit_and_validation(open_page):
     expect(pg.locator(".tile", has_text="Abends")).to_contain_text("1 Rezept")
 
 
+def test_slow_import_is_not_cut_off(open_page, monkeypatch):
+    """Imports take longer than the 8 s timeout of ordinary requests (yt-dlp, thinking model)."""
+    from app import importer
+
+    def slow_import(url, caption, cookies, cookie_note=None):
+        time.sleep(9)
+        return {"recipe_found": True, "title": "Langsame Suppe", "servings": 2, "steps": ["Kochen"], "thumbnail": None,
+                "ingredients": [{"name": n, "amount": 1, "unit": "Stk.", "category": "Sonstiges"} for n in "ABC"]}
+    monkeypatch.setattr(importer, "import_one", slow_import)
+    pg = open_page()
+    pg.click("nav >> text=Sammlungen")
+    pg.click("text=+ Rezept hinzufügen")
+    pg.fill("#u", "https://www.instagram.com/p/abc/")
+    pg.click("#ib")
+    expect(pg.locator("#m")).to_contain_text("Importiere")
+    expect(pg.locator("#dlg")).not_to_be_visible(timeout=20000)  # closed on success
+    expect(pg.locator("#m")).not_to_contain_text("Fehlgeschlagen")
+    expect(pg.locator(".tile", has_text="Unsortiert")).to_contain_text("1 Rezept")
+
+
 # --- Planner and shopping list -----------------------------------------------------------
 
 def test_plan_cart_toggle_and_shopping_list(open_page, client):

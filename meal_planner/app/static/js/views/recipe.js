@@ -115,6 +115,9 @@ on('saveRecipe', async (el) => {
 });
 
 // --- Import -------------------------------------------------------------------------------
+// Fetching a post (yt-dlp alone may take 90 s) plus the model's answer can take minutes.
+const IMPORT_TIMEOUT_MS = 5 * 60 * 1000;
+
 on('importDialog', () => openDialog(html`
   <h3>Rezept hinzufügen</h3>
   <input id="u" placeholder="Link (Instagram oder Rezeptseite)">
@@ -128,14 +131,14 @@ on('importDialog', () => openDialog(html`
 
 on('importRecipe', async () => {
   const message = $('#m');
-  message.textContent = 'Importiere … (kann bis zu einer Minute dauern)';
+  message.textContent = 'Importiere … (kann ein bis zwei Minuten dauern)';
   $('#ib').disabled = true;
   try {
     await api('recipes/import', 'POST', {
       url: $('#u').value.trim() || null,
       caption: $('#c').value.trim() || null,
       collection: $('#k').value.trim() || DEFAULT_COLLECTION,
-    });
+    }, { timeout: IMPORT_TIMEOUT_MS });
     closeDialog();
     await render();
   } catch (e) {
