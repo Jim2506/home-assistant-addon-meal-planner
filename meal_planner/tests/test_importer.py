@@ -94,7 +94,7 @@ GOOD = {"recipe_found": True, "title": "T", "servings": 2, "steps": [],
 def seen(monkeypatch):
     calls = {}
     monkeypatch.setattr(importer, "extract_recipe", lambda text, author="": calls.update(text=text) or dict(GOOD))
-    monkeypatch.setattr(importer, "fetch_caption", lambda url, cookies=None: calls.update(route="instagram", cookies=cookies)
+    monkeypatch.setattr(importer, "fetch_caption", lambda url, cookies=None, note=None: calls.update(route="instagram", cookies=cookies, note=note)
                         or {"caption": "IG", "author": "", "thumbnail": None, "method": "yt-dlp"})
     monkeypatch.setattr(importer, "fetch_web", lambda url: calls.update(route="web")
                         or {"caption": "WEB", "author": "", "thumbnail": None, "method": "schema.org"})
@@ -132,6 +132,121 @@ def test_rejects_unusable_results(monkeypatch, result, message):
     monkeypatch.setattr(importer, "extract_recipe", lambda text, author="": dict(result))
     with pytest.raises(RuntimeError, match=message):
         importer.import_one(caption="irgendwas")
+
+
+def test_instagram_url_passes_cookie_note(seen):
+    importer.import_one("https://www.instagram.com/reel/abc/", cookie_note="Cookie-Datei x nicht gefunden")
+    assert (seen["cookies"], seen["note"]) == (None, "Cookie-Datei x nicht gefunden")
+
+
+# --- Instagram login: session cookie file, expiry check, error messages ----------
+
+ORIGINAL_FETCH_CAPTION = importer.fetch_caption
+
+
+@pytest.mark.parametrize("pasted", ["abc%3A123", ' "abc%3A123" ', "sessionid=abc%3A123"])
+def test_session_cookie_file_for_ytdlp(tmp_path, pasted):
+    path = importer.write_session_cookies(pasted, str(tmp_path / "s.txt"))
+    lines = open(path, encoding="utf-8").read().splitlines()
+    assert lines[0] == "# Netscape HTTP Cookie File"
+    domain, _, cpath, secure, expires, name, value = lines[1].split("\t")
+    assert (domain, cpath, secure, name, value) == (".instagram.com", "/", "TRUE", "sessionid", "abc%3A123")
+    assert int(expires) > importer.time.time() + 300 * 24 * 3600
+
+
+@pytest.mark.parametrize("pasted", ["", "   ", "abc def", "a;b", "sessionid="])
+def test_invalid_session_id_is_rejected(tmp_path, pasted):
+    with pytest.raises(ValueError, match="Session-ID ungültig"):
+        importer.write_session_cookies(pasted, str(tmp_path / "s.txt"))
+
+
+def fake_instagram(monkeypatch, status, location=None, seen=None):
+    def get(url, cookies=None, **kw):
+        if seen is not None:
+            seen.update(url=url, cookies=cookies, redirects=kw.get("allow_redirects"))
+        return types.SimpleNamespace(status_code=status, is_redirect=location is not None,
+                                     headers={"Location": location} if location else {})
+    monkeypatch.setattr(importer.requests, "get", get)
+
+
+@pytest.fixture
+def session_file(tmp_path):
+    return importer.write_session_cookies("abc%3A123", str(tmp_path / "s.txt"))
+
+
+def test_session_valid_sends_session_cookie(monkeypatch, session_file):
+    seen = {}
+    fake_instagram(monkeypatch, 200, seen=seen)
+    assert importer.session_valid(session_file) is True
+    assert seen == {"url": "https://www.instagram.com/accounts/edit/", "cookies": {"sessionid": "abc%3A123"},
+                    "redirects": False}
+
+
+@pytest.mark.parametrize("status,location,expected", [
+    (302, "https://www.instagram.com/accounts/login/?next=/accounts/edit/", False),
+    (302, "/accounts/login/", False),
+    (302, "https://www.instagram.com/", False),
+    (302, "https://www.instagram.com/challenge/", None),
+    (429, None, None),
+])
+def test_session_valid_verdicts(monkeypatch, session_file, status, location, expected):
+    fake_instagram(monkeypatch, status, location)
+    assert importer.session_valid(session_file) is expected
+
+
+def test_session_valid_unknown_on_network_error(session_file):
+    assert importer.session_valid(session_file) is None  # conftest blocks the network
+
+
+def test_session_valid_unknown_for_unreadable_file(tmp_path):
+    (tmp_path / "bad.txt").write_text("kein Cookie-Format")
+    assert importer.session_valid(str(tmp_path / "bad.txt")) is None
+
+
+@pytest.fixture
+def all_methods_fail(monkeypatch):
+    def fail_with(message):
+        def fail(url, cookies=None):
+            raise RuntimeError(message)
+        for name in ("via_ytdlp", "via_instaloader", "via_html"):
+            monkeypatch.setattr(importer, name, fail)
+    return fail_with
+
+
+def caption_error(url="https://www.instagram.com/reel/abc/", cookies=None, note=None):
+    with pytest.raises(RuntimeError) as e:
+        ORIGINAL_FETCH_CAPTION(url, cookies, note)
+    return str(e.value)
+
+
+def test_expired_login_is_named(monkeypatch, all_methods_fail):
+    all_methods_fail("Requested content is not available")
+    monkeypatch.setattr(importer, "session_valid", lambda cookies: False)
+    assert caption_error(cookies="s.txt") == importer.LOGIN_EXPIRED
+
+
+def test_valid_login_keeps_method_errors(monkeypatch, all_methods_fail):
+    all_methods_fail("HTTP Error 404")
+    monkeypatch.setattr(importer, "session_valid", lambda cookies: True)
+    assert caption_error(cookies="s.txt") == "yt-dlp: HTTP Error 404 | instaloader: HTTP Error 404 | html: HTTP Error 404"
+
+
+def test_missing_cookie_file_is_named(all_methods_fail):
+    all_methods_fail("login required")
+    msg = caption_error(note="Cookie-Datei /share/c.txt nicht gefunden")
+    assert msg.startswith("Cookie-Datei /share/c.txt nicht gefunden. Abruf ohne Login fehlgeschlagen: yt-dlp: login required")
+
+
+def test_login_wall_without_login_suggests_session_id(all_methods_fail):
+    all_methods_fail("Use --cookies to authenticate")
+    msg = caption_error()
+    assert msg.startswith("Instagram verlangt einen Login.")
+    assert importer.LOGIN_HINT in msg
+
+
+def test_other_failure_without_login_stays_technical(all_methods_fail):
+    all_methods_fail("timed out")
+    assert caption_error() == "yt-dlp: timed out | instaloader: timed out | html: timed out"
 
 
 # --- extract_recipe response handling (fake Anthropic SDK) ----------------------

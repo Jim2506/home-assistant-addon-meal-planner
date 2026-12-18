@@ -23,6 +23,7 @@ import re
 import subprocess
 import sys
 import time
+from http.cookiejar import MozillaCookieJar
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
@@ -146,7 +147,8 @@ def via_html(url, cookies=None):
     return {"caption": m.group(1) if m else desc, "author": "", "thumbnail": og("image") or None}
 
 
-def fetch_caption(url, cookies=None):
+def fetch_caption(url, cookies=None, cookie_note=None):
+    """cookies: Netscape cookie file or None. cookie_note: German note why a configured login is not used."""
     errors = []
     for name, fn in (("yt-dlp", via_ytdlp), ("instaloader", via_instaloader), ("html", via_html)):
         try:
@@ -157,7 +159,58 @@ def fetch_caption(url, cookies=None):
             errors.append(f"{name}: Text leer/zu kurz")
         except Exception as e:  # deliberately broad: any method may fail
             errors.append(f"{name}: {e}")
-    raise RuntimeError(" | ".join(errors))
+    raise RuntimeError(caption_error(errors, cookies, cookie_note))
+
+
+# --- Instagram login (session cookie) -----------------------------------------
+
+LOGIN_EXPIRED = ("Instagram-Login abgelaufen: Session-ID bzw. Cookies in der Add-on-Konfiguration erneuern "
+                 "(siehe Dokumentation) oder den Beschreibungstext einfügen.")
+LOGIN_HINT = ("In der Add-on-Konfiguration eine Instagram-Session-ID eintragen (siehe Dokumentation) "
+              "oder den Beschreibungstext einfügen.")
+LOGIN_WORDS = ("login", "log in", "logged-in", "cookies")  # how yt-dlp/instaloader report a login wall
+
+
+def caption_error(errors, cookies, cookie_note):
+    """German error for a failed Instagram fetch, naming login problems where they are the likely cause."""
+    detail = " | ".join(errors)
+    if cookies and session_valid(cookies) is False:
+        return LOGIN_EXPIRED
+    if cookie_note:
+        return f"{cookie_note}. Abruf ohne Login fehlgeschlagen: {detail}"
+    if not cookies and any(w in detail.lower() for w in LOGIN_WORDS):
+        return f"Instagram verlangt einen Login. {LOGIN_HINT} ({detail})"
+    return detail
+
+
+def write_session_cookies(sessionid, path):
+    """Write Instagram's sessionid cookie as a Netscape cookies.txt (the format yt-dlp reads); returns path."""
+    sid = sessionid.strip().strip('"').strip()
+    if sid.lower().startswith("sessionid="):  # pasted as name=value
+        sid = sid[len("sessionid="):]
+    if not sid or any(ch.isspace() or ch in ';,"' for ch in sid):
+        raise ValueError("Instagram-Session-ID ungültig")
+    expires = int(time.time()) + 365 * 24 * 3600  # Instagram decides validity; the file just must not expire it
+    line = "\t".join([".instagram.com", "TRUE", "/", "TRUE", str(expires), "sessionid", sid])
+    Path(path).write_text(f"# Netscape HTTP Cookie File\n{line}\n", encoding="utf-8")
+    os.chmod(path, 0o600)
+    return path
+
+
+def session_valid(cookies):
+    """Whether Instagram still accepts the login in a cookie file: True, False, or None if it can't be told."""
+    try:
+        jar = MozillaCookieJar(cookies)
+        jar.load(ignore_discard=True, ignore_expires=True)
+        cookies = {c.name: c.value for c in jar if "instagram.com" in c.domain}
+        r = requests.get("https://www.instagram.com/accounts/edit/", cookies=cookies, headers={"User-Agent": UA},
+                         allow_redirects=False, timeout=20)
+    except Exception:  # unreadable file, network error: no verdict
+        return None
+    if r.is_redirect:  # logged out: Instagram sends to the login page (or home), like yt-dlp checks
+        path = urlparse(urljoin("https://www.instagram.com/", r.headers.get("Location", ""))).path
+        return False if path.startswith("/accounts/login") or path == "/" else None
+    return True if r.status_code == 200 else None
 
 
 # --- Step 1b: recipe web pages -------------------------------------------------
@@ -242,7 +295,7 @@ def extract_recipe(caption, author=""):
     return tool.input
 
 
-def import_one(url=None, caption=None, cookies=None):
+def import_one(url=None, caption=None, cookies=None, cookie_note=None):
     if caption and caption.strip():
         # A pasted caption wins (typically the link fetch failed before).
         # The link is then only kept as source and, if possible, for the thumbnail.
@@ -253,7 +306,7 @@ def import_one(url=None, caption=None, cookies=None):
             except Exception:
                 pass
     elif url and is_instagram(url):
-        meta = fetch_caption(url, cookies)
+        meta = fetch_caption(url, cookies, cookie_note)
     elif url:
         meta = fetch_web(url)
     else:

@@ -22,7 +22,7 @@ One container, one process. The add-on is reachable only through HA ingress (no 
 | Sidebar tab | `config.yaml` `ingress`, `panel_title`, `panel_icon` | Frontend must use relative URLs (ingress path prefix). |
 | Options | `config.yaml` `options`/`schema`, read from `/data/options.json` in `main.py` | API key is exported as `ANTHROPIC_API_KEY` before importing `importer`. |
 | Persistence | `/data` | Included in HA backups. Falls back to `.` when `/data` is missing (local dev). |
-| Cookies file | `map: [share:ro]` | Optional `instagram_cookies` path, typically under `/share`. |
+| Instagram login | `instagram_sessionid` option, `map: [share:ro]` | Optional session ID, written to `/data/instagram_session.txt` per import; alternatively an `instagram_cookies` path, typically under `/share` ([0013](decisions/0013-instagram-login.md)). |
 | Option labels | `translations/de.yaml` | German. |
 
 ## Data model (SQLite)
@@ -97,7 +97,7 @@ Markup declares behaviour with `data-act` (click), `data-change`, `data-input`, 
 
 ## Import pipeline
 
-`importer.import_one()` routes: pasted text → directly to the LLM; Instagram URL → caption fetch ([0004](decisions/0004-import-pipeline.md)); other URL → schema.org via `recipe-scrapers`, else visible page text ([0008](decisions/0008-web-page-import.md)). All paths end in `extract_recipe()` (forced tool call) so every recipe has the same German, structured shape.
+`importer.import_one()` routes: pasted text → directly to the LLM; Instagram URL → caption fetch ([0004](decisions/0004-import-pipeline.md)); other URL → schema.org via `recipe-scrapers`, else visible page text ([0008](decisions/0008-web-page-import.md)). Instagram fetches use the configured login, and failed ones name an expired or missing login ([0013](decisions/0013-instagram-login.md)). All paths end in `extract_recipe()` (forced tool call) so every recipe has the same German, structured shape.
 
 ## Tests
 

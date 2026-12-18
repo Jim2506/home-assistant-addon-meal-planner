@@ -17,6 +17,8 @@ def isolated(tmp_path, monkeypatch):
     """Fresh database and thumbnail folder per test; no network, no LLM calls unless a test stubs them."""
     monkeypatch.setattr(main, "DB", str(tmp_path / "test.db"))
     monkeypatch.setattr(main, "THUMBS", str(tmp_path))
+    monkeypatch.setattr(main, "OPTS", {})
+    monkeypatch.setattr(main, "SESSION_COOKIES", str(tmp_path / "instagram_session.txt"))
     main.init_db()
 
     def no_network(*a, **k):

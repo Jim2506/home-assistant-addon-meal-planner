@@ -38,7 +38,7 @@ FAKE_RECIPE = {"recipe_found": True, "title": "Suppe", "servings": None, "steps"
 
 
 def test_import_stores_recipe_with_default_servings(client, monkeypatch):
-    monkeypatch.setattr(importer, "import_one", lambda url, caption, cookies: dict(FAKE_RECIPE))
+    monkeypatch.setattr(importer, "import_one", lambda *a, **k: dict(FAKE_RECIPE))
     r = client.post("/api/recipes/import", json={"caption": "Text", "collection": "Mittag"})
     assert r.status_code == 200
     rec = client.get(f"/api/recipes/{r.json()['id']}").json()
@@ -50,7 +50,7 @@ def test_import_needs_url_or_caption(client):
 
 
 def test_import_error_is_returned_as_german_detail(client, monkeypatch):
-    def fail(*a):
+    def fail(*a, **k):
         raise RuntimeError("kein Rezept im Text: Rezept in den Kommentaren")
     monkeypatch.setattr(importer, "import_one", fail)
     r = client.post("/api/recipes/import", json={"url": "https://www.instagram.com/p/x/"})
@@ -58,16 +58,51 @@ def test_import_error_is_returned_as_german_detail(client, monkeypatch):
     assert r.json()["detail"].startswith("kein Rezept")
 
 
-def test_import_passes_cookies_only_if_file_exists(client, monkeypatch, tmp_path):
+@pytest.fixture
+def login_seen(client, monkeypatch):
+    """Records which cookie file and note the import endpoint hands to the importer."""
     seen = {}
-    monkeypatch.setattr(importer, "import_one", lambda url, caption, cookies: seen.update(c=cookies) or dict(FAKE_RECIPE))
-    monkeypatch.setattr(main, "COOKIES", str(tmp_path / "missing.txt"))
-    client.post("/api/recipes/import", json={"caption": "x"})
-    assert seen["c"] is None
+    monkeypatch.setattr(importer, "import_one", lambda url, caption, cookies, cookie_note=None:
+                        seen.update(cookies=cookies, note=cookie_note) or dict(FAKE_RECIPE))
+
+    def post(**opts):
+        monkeypatch.setattr(main, "OPTS", opts)
+        assert client.post("/api/recipes/import", json={"url": "https://www.instagram.com/p/x/"}).status_code == 200
+        return seen["cookies"], seen["note"]
+    return post
+
+
+def test_import_without_login_options(login_seen):
+    assert login_seen() == (None, None)
+
+
+def test_import_passes_existing_cookie_file(login_seen, tmp_path):
     (tmp_path / "cookies.txt").write_text("# Netscape")
-    monkeypatch.setattr(main, "COOKIES", str(tmp_path / "cookies.txt"))
-    client.post("/api/recipes/import", json={"caption": "x"})
-    assert seen["c"] == str(tmp_path / "cookies.txt")
+    assert login_seen(instagram_cookies=str(tmp_path / "cookies.txt")) == (str(tmp_path / "cookies.txt"), None)
+
+
+def test_import_names_missing_cookie_file(login_seen, tmp_path):
+    cookies, note = login_seen(instagram_cookies=str(tmp_path / "missing.txt"))
+    assert cookies is None
+    assert note == f"Cookie-Datei {tmp_path / 'missing.txt'} nicht gefunden"
+
+
+def test_session_id_becomes_cookie_file_and_wins(login_seen, tmp_path):
+    (tmp_path / "cookies.txt").write_text("# Netscape")
+    cookies, note = login_seen(instagram_sessionid=" 123%3Aabc ", instagram_cookies=str(tmp_path / "cookies.txt"))
+    assert (cookies, note) == (main.SESSION_COOKIES, None)
+    assert "\tsessionid\t123%3Aabc\n" in open(cookies, encoding="utf-8").read()
+
+
+def test_invalid_session_id_is_named(login_seen):
+    assert login_seen(instagram_sessionid="abc def") == (None, "Instagram-Session-ID ungültig")
+
+
+def test_cleared_session_id_removes_cookie_file(login_seen):
+    login_seen(instagram_sessionid="123")
+    assert os.path.exists(main.SESSION_COOKIES)
+    login_seen()
+    assert not os.path.exists(main.SESSION_COOKIES)
 
 
 # --- Recipes & plan ---------------------------------------------------------------
@@ -390,7 +425,7 @@ def test_default_collection_is_protected(client):
 
 
 def test_import_registers_collection(client, monkeypatch):
-    monkeypatch.setattr(importer, "import_one", lambda url, caption, cookies: dict(FAKE_RECIPE))
+    monkeypatch.setattr(importer, "import_one", lambda *a, **k: dict(FAKE_RECIPE))
     client.post("/api/recipes/import", json={"caption": "x", "collection": "Neu"})
     assert colls(client) == {"Neu": 1}
 

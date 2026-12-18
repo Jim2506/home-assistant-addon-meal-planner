@@ -21,7 +21,7 @@ Roughly by priority.
 ## Import reliability
 
 - **yt-dlp is frozen at image build time.** Instagram extraction breaks regularly; updates only arrive with a version bump. Consider `yt-dlp -U` at container start.
-- **instaloader without login can stall** for minutes on rate limits. Lower `max_connection_attempts` or drop it. It also ignores the cookies option.
+- **instaloader without login can stall** for minutes on rate limits. Lower `max_connection_attempts` or drop it. It also ignores the Instagram login (session ID / cookies).
 - **Redirects go unnoticed:** a recipe site redirecting a dead link to another recipe imports that other recipe; `source_url` keeps the entered URL. Store the final URL and/or show it before saving.
 - **JavaScript-only or bot-protected pages** can't be fetched; only pasting the text helps.
 - **Recipes with fewer than 3 ingredients are rejected** (`importer.import_one`). Could become a warning.

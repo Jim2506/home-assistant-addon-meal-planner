@@ -15,6 +15,7 @@
   - [0010: Shopping list that survives dead spots](decisions/0010-offline-shopping-list.md)
   - [0011: Collections as first-class objects, grid and search](decisions/0011-collections.md)
   - [0012: Frontend as ES modules without a build step](decisions/0012-frontend-modules.md)
+  - [0013: Instagram login via session ID, not credentials](decisions/0013-instagram-login.md)
 
 ## Origin
 
