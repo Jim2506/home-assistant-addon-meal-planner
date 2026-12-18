@@ -87,3 +87,20 @@ def test_no_backup_without_data(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "DB", str(tmp_path / "new.db"))
     main.init_db()
     assert not list(tmp_path.glob("*.bak"))
+
+
+def test_preparation_hints_move_out_of_the_note(old_db):
+    import json
+    c = sqlite3.connect(old_db)
+    ings = [{"name": "Zwiebel", "note": "rot, fein gehackt"}, {"name": "Butter", "note": "zimmerwarm"},
+            {"name": "Kümmel", "note": "gemahlen"}, {"name": "Käse", "note": "light", "prep": "gerieben"}]
+    c.execute("UPDATE recipes SET ingredients=?", (json.dumps(ings),))
+    c.execute("ALTER TABLE shopping ADD COLUMN note TEXT")  # as ensure_column() did before versioning
+    c.execute("INSERT INTO shopping(name,note,manual) VALUES('Zwiebel','rot, fein gehackt',0)")
+    c.commit()
+    c.close()
+    main.init_db()
+    after = json.loads(main.q("SELECT ingredients FROM recipes")[0]["ingredients"])
+    assert [(i["note"], i.get("prep")) for i in after] == [
+        ("rot", "fein gehackt"), (None, "zimmerwarm"), ("gemahlen", None), ("light", "gerieben")]
+    assert main.q("SELECT note FROM shopping") == [{"note": "rot"}]

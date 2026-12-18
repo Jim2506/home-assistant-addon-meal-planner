@@ -4,6 +4,7 @@ import { $, ask, closeDialog, on, registerView, render, setApp, state, toast } f
 import { dayShort, fmt, html, recipeCount, sleep } from '../format.js';
 import { icon } from '../icons.js';
 import * as list from '../shopping-store.js';
+import { combineAmounts } from '../units.js';
 import { checkDialog } from './check.js';
 
 const POLL_MS = 5000;
@@ -29,6 +30,8 @@ function build() {
   const { data, sig } = list.current();
   const { items, recipes } = data;
   const pantry = data.pantry || []; // older cached lists have none
+  const onList = new Set(items.map((i) => i.name.trim().toLowerCase()));
+  const frequent = (data.frequent || []).filter((n) => !onList.has(n.trim().toLowerCase())); // also hides offline adds
   const pending = list.queue().length;
   shownSig = sig;
 
@@ -68,12 +71,15 @@ function build() {
     ${categories.map((c) => html`<h4>${c}</h4><div class="list">${open.filter((i) => i.category === c).map(itemRow)}</div>`)}
     ${done.length ? html`<h4>Erledigt <button class="icon-btn" data-act="clearChecked" title="Erledigte entfernen" aria-label="Erledigte entfernen">${icon('delete')}</button></h4>
       <div class="list">${done.map(itemRow)}</div>` : ''}
+    ${frequent.length ? html`<div class="frequent">${icon('history')}${frequent.map((n) => html`
+      <button class="chip" data-act="addFrequent" data-name="${n}" aria-label="${n} hinzufügen">${n}</button>`)}</div>` : ''}
     <div class="bar"><input id="n" placeholder="Artikel hinzufügen …" data-enter="addItem"><button class="btn round" data-act="addItem" title="Hinzufügen" aria-label="Hinzufügen">${icon('plus')}</button></div>`;
 }
 
-// Items with the same name (case ignored) but different units are one row: "50 g + 2 EL", one
-// checkbox for all of them. The server keeps them apart (no safe EL → g conversion); a row
-// counts as done once all its items are checked.
+// Items with the same name (case ignored) but different units are one row with one checkbox for
+// all of them; spoons are folded into ml, or into g for ingredients with a known weight
+// (units.js), otherwise shown as "50 g + 2 EL". The server keeps them apart; a row counts as
+// done once all its items are checked.
 function groupItems(items) {
   const groups = new Map();
   for (const i of items) {
@@ -86,7 +92,8 @@ function groupItems(items) {
     return {
       name: lead.name,
       category: lead.category,
-      quantity: members.filter((i) => !(i.manual && i.amount == null)).map((i) => fmt(i.amount, i.unit)).filter(Boolean).join(' + '),
+      quantity: combineAmounts(lead.name, members.filter((i) => !(i.manual && i.amount == null)))
+        .map((i) => fmt(i.amount, i.unit)).filter(Boolean).join(' + '),
       keys: members.map((i) => [i.name, i.unit ?? null]),
       checked: members.every((i) => i.checked),
       note: [...new Set(members.flatMap((i) => (i.note ? i.note.split(', ') : [])))].join(', '),
@@ -107,6 +114,7 @@ on('addItem', () => {
   if (name) change({ k: 'add', name });
 });
 on('clearChecked', () => change({ k: 'clear' }));
+on('addFrequent', (el) => change({ k: 'add', name: el.dataset.name }));
 on('toggleListRecipes', (el) => { state.recipesOpen = el.open; });
 
 // Removing recipes or emptying the list needs the server (the list is rebuilt there).

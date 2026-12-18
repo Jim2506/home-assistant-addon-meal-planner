@@ -365,7 +365,7 @@ def test_same_name_different_units_is_one_row(open_page, client):
     pg = open_page()
     pg.click("nav >> text=Einkaufsliste")
     expect(row(pg, "Butter")).to_have_count(1)
-    expect(row(pg, "Butter").locator(".q")).to_have_text("50 g + 2 EL")
+    expect(row(pg, "Butter").locator(".q")).to_have_text("80 g")  # 2 EL butter folded into grams (units.js)
     expect(row(pg, "Mehl").locator(".q")).to_have_text("200 g")
 
     row(pg, "Butter").locator("input").check()
@@ -947,3 +947,120 @@ def test_backup_and_restore(open_page, client, tmp_path):
     pg.set_input_files("#bf", str(path))
     expect(pg.locator("#toast")).to_contain_text("1 Rezept hinzugefügt.")
     assert sorted(r["title"] for r in client.get("/api/recipes").json()) == ["Linsensuppe", "Linsensuppe (alt)"]
+
+
+# --- Batch 2: meal slots, suggestions, notes, timers, photos, frequent items ---------------------
+
+def test_meal_slot_in_plan_form_and_menu(open_page, client):
+    rid = seed_recipe(client, "Müsli")
+    seed_recipe(client, "Linsensuppe")
+    today = date.today().isoformat()
+    client.post("/api/plan", json={"day": today, "recipe_id": rid, "meal": "Abend"})
+    pg = open_page()
+    pg.locator(".tile", has_text="Alle Rezepte").click()
+    pg.locator(".card", has_text="Linsensuppe").click()
+    pg.click("dialog >> text=Einplanen")
+    pg.select_option("#pml", "Mittag")
+    pg.click("dialog button >> text=Einplanen")
+    pg.click("dialog >> text=Zum Planer")
+    meals = pg.locator(".card.meal")
+    expect(meals.nth(0)).to_contain_text("Linsensuppe")  # lunch before dinner
+    expect(meals.nth(0)).to_contain_text("Mittag ·")
+    pg.click("[aria-label='Müsli ändern oder entfernen']")
+    expect(pg.locator("#mm")).to_have_value("Abend")
+    pg.select_option("#mm", "Frühstück")
+    pg.click("dialog >> text=Speichern")
+    expect(meals.nth(0)).to_contain_text("Müsli")
+    expect(meals.nth(0)).to_contain_text("Frühstück ·")
+
+
+def test_other_suggestions_and_tag_filter(open_page, client):
+    for n in range(8):
+        seed_recipe(client, f"Rezept {n}")
+    client.post("/api/recipes", json={"title": "Schnelle Nudeln", "servings": 2, "tags": ["schnell"], "steps": ["Kochen"],
+                                      "ingredients": [{"name": "Nudeln", "amount": 250, "unit": "g"}]})
+    pg = open_page()
+    pg.click("nav >> text=Planer")
+    pg.click("text=Was kochen wir?")
+    cards = pg.locator("dialog .card")
+    expect(cards).to_have_count(6)
+    first = cards.locator("b").all_inner_texts()
+    pg.click("dialog >> text=Andere Vorschläge")
+    expect(cards).to_have_count(3)
+    assert not set(cards.locator("b").all_inner_texts()) & set(first)
+    pg.click("dialog .chips >> text=schnell")
+    expect(cards.locator("b")).to_have_text([re.compile("^Schnelle Nudeln")])
+    expect(pg.locator("dialog >> text=Andere Vorschläge")).to_have_count(0)
+
+
+def test_recipe_notes(open_page, client):
+    rid = seed_recipe(client, "Linsensuppe")
+    pg = open_page()
+    pg.locator(".tile", has_text="Alle Rezepte").click()
+    pg.locator(".card").click()
+    pg.click("dialog >> text=Notiz hinzufügen")
+    pg.fill("#nt", "Beim nächsten Mal weniger Salz")
+    pg.click("dialog >> text=Speichern")
+    expect(pg.locator("dialog .notes")).to_have_text("Beim nächsten Mal weniger Salz")
+    assert client.get(f"/api/recipes/{rid}").json()["notes"] == "Beim nächsten Mal weniger Salz"
+    pg.click("dialog .notes")
+    expect(pg.locator("#nt")).to_have_value("Beim nächsten Mal weniger Salz")
+    pg.fill("#nt", "")
+    pg.click("dialog >> text=Speichern")
+    expect(pg.locator("dialog >> text=Notiz hinzufügen")).to_be_visible()
+
+
+def test_cooking_timer(open_page, client):
+    client.post("/api/recipes", json={"title": "Reis", "servings": 2, "steps": ["Reis 1 Sek. ziehen lassen", "Servieren"],
+                                      "ingredients": [{"name": "Reis", "amount": 200, "unit": "g"}]})
+    pg = open_page()
+    pg.locator(".tile", has_text="Alle Rezepte").click()
+    pg.locator(".card").click()
+    pg.click("dialog >> text=Kochmodus")
+    pg.click("dialog >> text=Timer 1 Sek.")
+    expect(pg.locator("#timers .timer")).to_have_count(1)
+    expect(pg.locator("#toast")).to_contain_text("Timer „1 Sek.“ ist abgelaufen.", timeout=5000)
+    expect(pg.locator("#timers .timer")).to_have_count(0)
+    pg.click("dialog >> text=Timer 1 Sek.")
+    pg.click("#timers .timer")  # stopped by hand
+    expect(pg.locator("#timers .timer")).to_have_count(0)
+
+
+def test_import_from_a_photo(open_page, client, monkeypatch):
+    from app import importer
+    seen = {}
+
+    def fake(url, caption, cookies, cookie_note=None, known_names=(), images=()):
+        seen.update(images=len(images))
+        return {"recipe_found": True, "title": "Omas Kuchen", "servings": 8, "steps": ["Backen"], "thumbnail": None,
+                "ingredients": [{"name": n, "amount": 1, "unit": "Stk.", "category": "Sonstiges"} for n in "ABC"]}
+    monkeypatch.setattr(importer, "import_one", fake)
+    pg = open_page()
+    pg.click("button >> text=Rezept hinzufügen")
+    pg.set_input_files("#ii", files=[{"name": f"seite{n}.png", "mimeType": "image/png", "buffer": png()} for n in (1, 2)])
+    expect(pg.locator("#iin")).to_have_text("2 Bilder ausgewählt")
+    pg.click("#ib")
+    expect(pg.locator("#toast")).to_contain_text("„Omas Kuchen“ importiert.", timeout=20000)
+    assert seen == {"images": 2}
+
+
+def test_frequent_items_and_store_order(open_page, client):
+    for _ in range(2):
+        for name in ("Klopapier", "Äpfel"):
+            client.post("/api/shopping", json={"name": name})
+        client.delete("/api/shopping")
+    rid = seed_recipe(client, "Auflauf", ingredients=[
+        {"name": "Sahne", "amount": 200, "unit": "ml", "category": "Milch, Käse & Eier"},
+        {"name": "Nudeln", "amount": 500, "unit": "g", "category": "Nudeln, Reis & Getreide"},
+        {"name": "Zucchini", "amount": 1, "unit": "Stk.", "category": "Obst & Gemüse"},
+        {"name": "Milch", "amount": 2, "unit": "EL", "category": "Milch, Käse & Eier"},
+        {"name": "Milch", "amount": 100, "unit": "ml", "category": "Milch, Käse & Eier"}])
+    client.post("/api/shopping/recipes", json={"recipe_id": rid})
+    pg = open_page()
+    pg.click("nav >> text=Einkaufsliste")
+    expect(pg.locator("h4")).to_have_text(["Obst & Gemüse", "Nudeln, Reis & Getreide", "Milch, Käse & Eier"])
+    expect(row(pg, "Milch").locator(".q")).to_have_text("130 ml")
+    expect(pg.locator(".frequent .chip")).to_have_count(2)
+    pg.click(".frequent >> text=Klopapier")
+    expect(row(pg, "Klopapier")).to_have_count(1)
+    expect(pg.locator(".frequent .chip")).to_have_text(["Äpfel"])

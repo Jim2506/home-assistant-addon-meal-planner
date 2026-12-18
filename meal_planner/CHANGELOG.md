@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.21.0
+
+- Shopping list in store order: fruit and vegetables first, then bread, dry goods, tins, spices and drinks, with meat, dairy and frozen goods at the end.
+- Spoons are folded into the other unit of a row: Milch 100 ml + 2 EL shows "130 ml", Butter 50 g + 2 EL shows "80 g".
+- Items you often add by hand appear as chips under the list; one tap puts them back on.
+- Planner: choose Frühstück, Mittag or Abend for a meal; a day lists them in that order.
+- "Was kochen wir?": "Andere Vorschläge" shows the next ones, tag chips narrow them down (e.g. "schnell").
+- Notes on a recipe ("Notiz hinzufügen"), shown in the recipe and in Kochmodus; included in the backup.
+- Kochmodus: "Timer 20 Min." for times in a step; timers keep running across steps and ring at the end.
+- Import from photos or screenshots ("Foto oder Screenshot"), up to four images, e.g. a cookbook page.
+- Links shared to Home Assistant show up as running imports in the app too; imports interrupted by a restart report it instead of vanishing.
+- New sensors `sensor.essensplaner_heute` and `sensor.essensplaner_morgen` with the planned meals, for dashboards, voice and automations (option `plan_sensors`).
+- Preparation hints such as "gewürfelt" are moved out of the variant of older recipes, so they no longer appear on the shopping list.
+- Missing recipe pictures fall back to the placeholder; the add-on log says which Instagram login is in use.
+
 ## 0.20.0
 
 - Imports run in the background: the dialog closes at once, a message reports "„…“ importiert." with "Ansehen", or why it failed with "Nochmal". A link that is already saved asks before importing it twice.

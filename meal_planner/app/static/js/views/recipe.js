@@ -25,7 +25,7 @@ const ingredientList = (r, servings) => {
 
 export async function showRecipe(id, servings, view = servings) {
   const r = await api('recipes/' + id);
-  shown = { r, servings: view || r.servings };
+  shown = { r, servings: view || r.servings, planned: servings };
   const source = /^https?:\/\//.test(r.source_url || '')
     ? html`<a class="chip" href="${r.source_url}" target="_blank" rel="noopener">${icon('external')}Original</a>` : '';
   openDialog(html`
@@ -51,6 +51,9 @@ export async function showRecipe(id, servings, view = servings) {
       ${source}
     </div>
     ${stars(r, servings)}
+    ${r.notes ? html`
+      <button class="notes" data-act="editNotes" title="Notiz ändern">${icon('note')}<span>${r.notes}</span></button>`
+      : html`<button class="chip" data-act="editNotes">${icon('note')}Notiz hinzufügen</button>`}
     <h4>Zutaten</h4>
     <ul class="ingredients" id="ri">${ingredientList(r, shown.servings)}</ul>
     ${r.steps.length ? html`
@@ -91,6 +94,24 @@ on('rateRecipe', async (el) => {
   return render(); // cards show the rating
 });
 
+// The household's own notes, e.g. "nächstes Mal weniger Salz" (decision 0030).
+on('editNotes', () => {
+  const { r, servings, planned } = shown;
+  openDialog(html`
+    <h3>Notiz zu „${r.title}“</h3>
+    <textarea id="nt" rows="5" placeholder="z. B. Nächstes Mal weniger Salz, passt gut zu Reis">${r.notes || ''}</textarea>
+    <div class="actions">
+      <button class="btn secondary" data-act="showRecipe" data-id="${r.id}" data-servings="${planned ?? ''}" data-view="${servings}">Abbrechen</button>
+      <button class="btn" data-act="saveNotes">Speichern</button>
+    </div>`);
+  $('#nt').focus();
+});
+on('saveNotes', async () => {
+  const { r, servings, planned } = shown;
+  await api(`recipes/${r.id}/notes`, 'PUT', { notes: $('#nt').value });
+  return showRecipe(r.id, planned, servings);
+});
+
 // From the collections: put a recipe on the list without planning it, after the check dialog.
 on('listRecipe', () => {
   const { r, servings } = shown;
@@ -108,6 +129,9 @@ on('listRecipe', () => {
 
 // --- Planning: one or several days, optionally as meal prep (decision 0028) -------------------
 const PLAN_DAYS = 14;
+export const MEALS = ['Frühstück', 'Mittag', 'Abend']; // optional slot of a plan entry (decision 0030)
+export const mealSelect = (id, selected = '') => html`
+  <select id="${id}"><option value="">Egal</option>${MEALS.map((m) => html`<option ${m === selected ? html`selected` : ''}>${m}</option>`)}</select>`;
 const longDay = (d) => d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
 const weekday = (d) => d.toLocaleDateString('de-DE', { weekday: 'short' }).replace('.', '');
 
@@ -121,7 +145,10 @@ export function planForm({ recipeId, servings, recipes, start = new Date(), day 
     <h3>Einplanen</h3>
     ${recipes ? html`<label>Rezept<select id="pr" data-change="planRecipeChanged">${recipes.map((r) => html`
       <option value="${r.id}" data-servings="${r.servings}" ${r.id === recipeId ? html`selected` : ''}>${r.title}</option>`)}</select></label>` : ''}
-    <label>Portionen pro Tag<input id="ps" type="number" min="1" max="100" value="${servings}"></label>
+    <div class="two">
+      <label>Portionen pro Tag<input id="ps" type="number" min="1" max="100" value="${servings}"></label>
+      <label>Mahlzeit${mealSelect('pml')}</label>
+    </div>
     <fieldset class="daypick" id="pd"><legend>An welchen Tagen?</legend>${days.map((d) => html`
       <label title="${longDay(d)}"><input type="checkbox" value="${iso(d)}" aria-label="${longDay(d)}" data-change="planDaysChanged"
         ${iso(d) === day ? html`checked` : ''}><span>${iso(d) === today ? 'Heute' : weekday(d)}</span><b>${d.getDate()}.</b></label>`)}
@@ -149,7 +176,9 @@ on('savePlan', async (el) => {
   const days = [...document.querySelectorAll('#pd input:checked')].map((b) => b.value);
   if (!days.length) return ($('#pe').textContent = 'Bitte mindestens einen Tag auswählen.');
   const mealPrep = days.length > 1 && $('#pm').checked;
-  await api('plan', 'POST', { days, recipe_id: +(el.dataset.id || $('#pr').value), servings: +$('#ps').value || null, meal_prep: mealPrep });
+  await api('plan', 'POST', {
+    days, recipe_id: +(el.dataset.id || $('#pr').value), servings: +$('#ps').value || null, meal_prep: mealPrep, meal: $('#pml').value || null,
+  });
   if (el.dataset.after === 'planner') {
     closeDialog();
     return render();
@@ -206,10 +235,10 @@ const PHOTO_MAX_PX = 1600;
 const PHOTO_TIMEOUT_MS = 30000;
 
 // Any image the browser can open (iPhone HEIC included), scaled down and re-encoded as JPEG.
-async function shrinkPhoto(file) {
+async function shrinkPhoto(file, maxPx = PHOTO_MAX_PX) {
   const img = await createImageBitmap(file).catch(() => null);
   if (!img) throw new Error('Das Bild lässt sich nicht öffnen.');
-  const scale = Math.min(1, PHOTO_MAX_PX / Math.max(img.width, img.height));
+  const scale = Math.min(1, maxPx / Math.max(img.width, img.height));
   const canvas = Object.assign(document.createElement('canvas'), { width: Math.round(img.width * scale), height: Math.round(img.height * scale) });
   canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
   return new Promise((resolve, reject) => canvas.toBlob(
@@ -323,12 +352,36 @@ on('saveRecipe', async (el) => {
 });
 
 // --- Import (in the background, decision 0026) -----------------------------------------------
+let importImages = []; // base64 JPEGs picked in the import dialog
+const MAX_IMAGES = 4;
+const IMAGE_MAX_PX = 2000; // the model reads text in photos better with some resolution
+
+async function toBase64(blob) {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+on('importImagesPicked', async (el) => {
+  const files = [...el.files];
+  el.value = '';
+  if (files.length > MAX_IMAGES) return ($('#iin').textContent = `Höchstens ${MAX_IMAGES} Bilder auf einmal.`);
+  importImages = await Promise.all(files.map(async (f) => toBase64(await shrinkPhoto(f, IMAGE_MAX_PX))));
+  $('#iin').textContent = importImages.length === 1 ? '1 Bild ausgewählt' : `${importImages.length} Bilder ausgewählt`;
+});
+
 async function importDialog(url = '') {
   const collections = await api('collections');
+  importImages = [];
   openDialog(html`
     <h3>Rezept hinzufügen</h3>
     <input id="u" placeholder="Link (Instagram oder Rezeptseite)" value="${url}">
     <textarea id="c" rows="4" placeholder="Optional: Beschreibungstext einfügen, falls der Link nicht klappt"></textarea>
+    <div class="photo-import">
+      <label class="btn secondary">${icon('camera')}Foto oder Screenshot<input id="ii" type="file" accept="image/*" multiple data-change="importImagesPicked" hidden></label>
+      <span id="iin" class="mut">z. B. eine Kochbuchseite</span>
+    </div>
     <label>Sammlung${collectionPicker('k', collections.map((c) => c.name), currentCollection())}</label>
     <p id="m"></p>
     <div class="actions">
@@ -340,15 +393,17 @@ async function importDialog(url = '') {
 }
 on('importDialog', () => importDialog());
 
+const IMAGE_UPLOAD_MS = 60000; // photos make the request large
+
 // Starts the import; a link that is already saved is only imported again after asking.
 async function startImport(body) {
   let job;
   try {
-    job = await api('imports', 'POST', body);
+    job = await api('imports', 'POST', body, { timeout: IMAGE_UPLOAD_MS });
   } catch (e) {
     if (e.status !== 409) throw e;
     if (!(await ask(`${e.message} Trotzdem noch einmal importieren?`, { ok: 'Importieren' }))) return false;
-    job = await api('imports', 'POST', { ...body, force: true });
+    job = await api('imports', 'POST', { ...body, force: true }, { timeout: IMAGE_UPLOAD_MS });
   }
   trackImport(job);
   return true;
@@ -358,7 +413,8 @@ on('importRecipe', async () => {
   const message = $('#m');
   const collection = pickedCollection('k');
   if (!collection) return (message.textContent = NEW_COLLECTION_MISSING);
-  const body = { url: $('#u').value.trim() || null, caption: $('#c').value.trim() || null, collection };
+  const body = { url: $('#u').value.trim() || null, caption: $('#c').value.trim() || null, collection, images: importImages.length ? importImages : null };
+  if (!body.url && !body.caption && !body.images) return (message.textContent = 'Bitte einen Link, Text oder ein Foto angeben.');
   $('#ib').disabled = true;
   try {
     if (await startImport(body)) {

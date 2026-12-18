@@ -3,7 +3,7 @@ import { api } from '../api.js';
 import { $, ask, closeDialog, on, openDialog, registerView, render, state, toast } from '../core.js';
 import { html, placeholder, recipeCount, thumb } from '../format.js';
 import { icon } from '../icons.js';
-import { importEvents, runningImports } from '../imports.js';
+import { checkImports, importEvents, runningImports } from '../imports.js';
 
 export const DEFAULT_COLLECTION = 'Unsortiert';
 let recipes = [];
@@ -35,6 +35,7 @@ export const NEW_COLLECTION_MISSING = 'Bitte einen Namen für die neue Sammlung 
 
 registerView('rec', async () => {
   [recipes, collections] = await Promise.all([api('recipes'), api('collections')]);
+  checkImports();
   if (state.coll && state.coll !== '*' && !collections.some((c) => c.name === state.coll)) state.coll = null;
   if (state.coll) return collectionView();
   return html`

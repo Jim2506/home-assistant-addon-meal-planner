@@ -30,3 +30,9 @@ configuration:
       Einkaufsliste wird mit ihr abgeglichen: Artikel erscheinen in Home
       Assistant (App, Dashboard, Assist), Abhaken und Hinzufügen wirken in
       beide Richtungen. Am besten eine eigene, leere Liste verwenden.
+  plan_sensors:
+    name: Plan als Sensoren
+    description: >-
+      Stellt die Gerichte von heute und morgen als Sensoren in Home Assistant
+      bereit (sensor.essensplaner_heute, sensor.essensplaner_morgen), z. B. für
+      eine Dashboard-Karte oder eine Ansage am Morgen.

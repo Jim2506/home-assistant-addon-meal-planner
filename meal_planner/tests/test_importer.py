@@ -346,7 +346,7 @@ def test_extract_does_not_force_the_tool(monkeypatch, real_extract):
     request = fake_anthropic(monkeypatch, blocks=[types.SimpleNamespace(type="tool_use", input={})])
     importer.extract_recipe("text", known_names=["Knoblauch"])
     assert request["tool_choice"]["type"] == "auto"
-    assert request["messages"][0]["content"].endswith("Zutatennamen:\nKnoblauch")
+    assert request["messages"][0]["content"][-1]["text"].endswith("Zutatennamen:\nKnoblauch")
     assert [t["name"] for t in request["tools"]] == ["save_recipe"]
     assert "save_recipe" in request["system"]
 
@@ -382,3 +382,29 @@ def test_live_english_caption_comes_back_german(real_extract):
     assert r["recipe_found"] and r["servings"] == 2
     assert "zwiebel" in names and "knoblauch" in names
     assert all(i["unit"] in importer.UNITS + [None] for i in r["ingredients"])
+
+
+def test_extract_sends_images_before_the_text(monkeypatch, real_extract):
+    request = fake_anthropic(monkeypatch, blocks=[types.SimpleNamespace(type="tool_use", input={})])
+    importer.extract_recipe("", images=["QUJD", "REVG"])
+    content = request["messages"][0]["content"]
+    assert [b["type"] for b in content] == ["image", "image", "text"]
+    assert content[0]["source"] == {"type": "base64", "media_type": "image/jpeg", "data": "QUJD"}
+    assert "auf den Bildern" in content[-1]["text"]
+
+
+def test_import_from_images(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(importer, "extract_recipe", lambda text, author="", known_names=(), images=():
+                        seen.update(text=text, images=images) or dict(GOOD))
+    r = importer.import_one("https://example.com/buch", caption="Seite 42", images=["QUJD"])
+    assert seen == {"text": "Seite 42", "images": ["QUJD"]}
+    assert (r["fetch_method"], r["source_url"], r["thumbnail"]) == ("image", "https://example.com/buch", None)
+    with pytest.raises(RuntimeError, match="Höchstens 4 Bilder"):
+        importer.import_one(images=["x"] * 5)
+
+
+def test_categories_follow_the_store_walk():
+    order = importer.CATEGORIES
+    assert order[0] == "Obst & Gemüse" and order[-2:] == ["Tiefkühl", "Sonstiges"]
+    assert order.index("Nudeln, Reis & Getreide") < order.index("Milch, Käse & Eier")
