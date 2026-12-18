@@ -39,7 +39,8 @@ registerView('rec', async () => {
     <h2>Sammlungen</h2>
     <div class="row"><input id="q" type="search" placeholder="Rezepte durchsuchen …" value="${state.search}" data-input="search"></div>
     <div id="rv">${overview()}</div>
-    <button class="add" data-act="importDialog">+ Rezept hinzufügen</button>`;
+    <button class="add" data-act="importDialog">+ Rezept hinzufügen</button>
+    <button class="add" data-act="tab" data-tab="ing">Zutaten zusammenführen</button>`;
 });
 
 // Only the results are redrawn while typing, so the search field keeps focus.

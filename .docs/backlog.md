@@ -35,7 +35,7 @@ Roughly by priority.
 
 ## Shopping list
 
-- Ingredient names are merged only on exact (case-insensitive) match. New imports reuse existing names ([0015](decisions/0015-ingredient-names.md)), but recipes imported earlier or typed in by hand can still differ ("Zwiebel" / "Zwiebeln"). Idea: a "Zutaten zusammenführen" page that renames an ingredient across all recipes.
+- Ingredient names are merged only on exact (case-insensitive) match. New imports reuse existing names ([0015](decisions/0015-ingredient-names.md)), but recipes imported earlier or typed in by hand can still differ ("Zwiebel" / "Zwiebeln"). The "Zutaten" page merges them by hand ([0016](decisions/0016-merge-ingredients.md)); there are no automatic suggestions for similar names.
 - Variants moved to the note ("light") aren't shown on the shopping list.
 - Merging an ingredient with and without amount loses the "n.B." hint.
 - Servings of a list entry are copied when added; there is no UI to change them afterwards.

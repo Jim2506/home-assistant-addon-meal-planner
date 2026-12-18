@@ -56,6 +56,8 @@ All under the ingress root; JSON in/out; error `detail` strings are German (show
 | POST | `api/collections` | `{name}`: create (409 if it exists, case-insensitive) |
 | PUT | `api/collections/{id}` | `{name}`: rename, recipes follow |
 | DELETE | `api/collections/{id}` | Delete; recipes move to "Unsortiert" → `{moved}` |
+| GET | `api/ingredients` | `[{name, recipes, category}]`: ingredient names over all recipes, case ignored |
+| POST | `api/ingredients/merge` | `{names, target}`: rename these ingredients in all recipes, list rebuilt → `{recipes}` ([0016](decisions/0016-merge-ingredients.md)) |
 | GET | `api/plan?start=YYYY-MM-DD&days=7` | Plan entries in range, joined with title/thumbnail; `list_id` set if on the shopping list |
 | POST | `api/plan` | `{day, recipe_id, servings?}` |
 | DELETE | `api/plan/{id}` | Remove plan entry (and take it off the list) |
@@ -90,6 +92,7 @@ js/shopping-store.js       offline cache + queue for the shopping list (no DOM)
 js/views/collections.js    Sammlungen tab (start tab): grid, collection view, search, collection dialogs
 js/views/planner.js        Planer tab
 js/views/recipe.js         recipe detail, editor, import dialogs
+js/views/ingredients.js    Zutaten page (from Sammlungen): merge/rename ingredients
 js/views/shopping.js       Einkaufsliste tab, polling
 ```
 

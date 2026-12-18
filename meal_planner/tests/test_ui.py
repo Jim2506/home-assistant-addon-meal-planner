@@ -372,3 +372,67 @@ def test_collections_grid_search_rename_delete(open_page, client):
     pg.click("dialog >> text=Löschen")
     expect(pg.locator(".tile b")).to_have_text(["Alle Rezepte", "Unsortiert", "Mittagessen", "Frühstück"])
     assert pg.dialogs == ["Sammlung „Abends“ löschen? 1 Rezept wird nach „Unsortiert“ verschoben."]
+
+
+# --- Ingredients page ----------------------------------------------------------------------
+
+def test_merge_and_rename_ingredients(open_page, client):
+    ing = lambda name: {"name": name, "amount": 1, "unit": "Stk.", "category": "Obst & Gemüse"}
+    seed_recipe(client, "Pasta", ingredients=[ing("Knoblauch"), ing("Lauchzwiebeln")])
+    seed_recipe(client, "Curry", ingredients=[ing("Knoblauch"), ing("Ingwer")])
+    seed_recipe(client, "Suppe", ingredients=[ing("Knoblauchzehen")])
+    names = lambda: sorted(i["name"] for i in client.get("/api/ingredients").json())
+
+    pg = open_page()
+    pg.click("text=Zutaten zusammenführen")
+    expect(pg.locator("#app h2")).to_have_text("Zutaten")
+    expect(pg.locator("nav .on")).to_have_text("Sammlungen")
+    expect(pg.locator("#il .row span")).to_have_text(
+        ["Ingwer · in 1 Rezept", "Knoblauch · in 2 Rezepten", "Knoblauchzehen · in 1 Rezept", "Lauchzwiebeln · in 1 Rezept"])
+    expect(pg.locator("#ia button")).to_have_count(0)
+
+    pg.fill("#iq", "knob")
+    expect(pg.locator("#il .row")).to_have_count(2)
+    assert pg.evaluate("document.activeElement.id") == "iq"
+    for name in ("Knoblauch", "Knoblauchzehen"):
+        pg.locator("#il .row", has_text=name).first.locator("input").check()
+    expect(pg.locator("#ia button").first).to_have_text("2 zusammenführen")
+    pg.click("#ia >> text=2 zusammenführen")
+    expect(pg.locator("#mt")).to_have_value("Knoblauch")  # most used is the default
+    pg.click("dialog button >> text=Zusammenführen")
+    expect(pg.locator("#dlg")).to_contain_text("„Knoblauch“ in 3 Rezepten angepasst.")
+    pg.click("dialog >> text=OK")
+    assert names() == ["Ingwer", "Knoblauch", "Lauchzwiebeln"]
+    expect(pg.locator("#iq")).to_have_value("")
+
+    pg.locator("#il .row", has_text="Lauchzwiebeln").locator("input").check()
+    pg.click("#ia >> text=Umbenennen")
+    expect(pg.locator("#mt-new")).to_have_value("Lauchzwiebeln")
+    pg.fill("#mt-new", "")
+    pg.click("dialog button >> text=Umbenennen")
+    expect(pg.locator("#me")).to_have_text("Bitte einen Namen eingeben.")
+    pg.fill("#mt-new", "Frühlingszwiebel")
+    pg.click("dialog button >> text=Umbenennen")
+    expect(pg.locator("#dlg")).to_contain_text("„Frühlingszwiebel“ in 1 Rezept angepasst.")
+    pg.click("dialog >> text=OK")
+    assert names() == ["Frühlingszwiebel", "Ingwer", "Knoblauch"]
+
+    pg.click("text=‹")
+    expect(pg.locator("#app h2")).to_have_text("Sammlungen")
+
+
+def test_merge_into_a_different_name(open_page, client):
+    ing = lambda name: {"name": name, "amount": 1, "unit": "Stk.", "category": "Obst & Gemüse"}
+    seed_recipe(client, "Salat", ingredients=[ing("Lauchzwiebel"), ing("Lauchzwiebeln"), ing("Gurke")])
+    pg = open_page()
+    pg.click("text=Zutaten zusammenführen")
+    for name in ("Lauchzwiebel", "Lauchzwiebeln"):
+        pg.locator("#il .row", has_text=name).first.locator("input").check()
+    pg.click("#ia >> text=2 zusammenführen")
+    expect(pg.locator("#mt-new")).to_be_hidden()
+    pg.select_option("#mt", label="Anderer Name …")
+    expect(pg.locator("#mt-new")).to_be_focused()
+    pg.fill("#mt-new", "Frühlingszwiebel")
+    pg.click("dialog button >> text=Zusammenführen")
+    expect(pg.locator("#dlg")).to_contain_text("„Frühlingszwiebel“ in 1 Rezept angepasst.")
+    assert sorted(i["name"] for i in client.get("/api/ingredients").json()) == ["Frühlingszwiebel", "Gurke"]

@@ -231,6 +231,7 @@ FIELD_LABELS = {
     "ingredients": "Zutaten", "steps": "Zubereitung", "name": "Name", "amount": "Menge", "unit": "Einheit",
     "note": "Hinweis", "category": "Kategorie", "day": "Datum", "recipe_id": "Rezept", "plan_id": "Planeintrag",
     "start": "Start", "end": "Ende", "days": "Tage", "checked": "Abgehakt", "url": "Link", "caption": "Text",
+    "names": "Zutaten", "target": "Neuer Name",
 }
 
 
@@ -409,6 +410,74 @@ def delete_collection(cid: int):
                           (target, old["name"])).rowcount
         run(c, "DELETE FROM collections WHERE id=?", cid)
     return {"moved": moved}
+
+
+# --- Ingredients (decision 0016) -----------------------------------------------
+
+IngredientName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
+class MergeIn(BaseModel):
+    names: Annotated[list[IngredientName], Field(min_length=1)]
+    target: IngredientName
+
+
+def recipe_ingredients(c):
+    """(recipe id, parsed ingredient list) of every recipe."""
+    return [(r["id"], json.loads(r["ingredients"])) for r in run(c, "SELECT id, ingredients FROM recipes")]
+
+
+@app.get("/api/ingredients")
+def ingredients():
+    """Ingredient names over all recipes, case ignored: most used spelling, number of recipes, main category."""
+    names, recipes, categories = {}, {}, {}
+    with tx() as c:
+        rows = recipe_ingredients(c)
+    for rid, ings in rows:
+        for i in ings:
+            name = (i.get("name") or "").strip()
+            if not name:
+                continue
+            key = name.casefold()
+            names.setdefault(key, Counter())[name] += 1
+            recipes.setdefault(key, set()).add(rid)
+            categories.setdefault(key, Counter())[i.get("category") or "Sonstiges"] += 1
+    return [{"name": names[k].most_common(1)[0][0], "recipes": len(recipes[k]),
+             "category": categories[k].most_common(1)[0][0]} for k in names]
+
+
+@app.post("/api/ingredients/merge")
+def merge_ingredients(b: MergeIn):
+    """Rename all given ingredients (case ignored) to target in every recipe, e.g. "Knoblauchzehen" → "Knoblauch".
+
+    The merged ingredients take the category most used for them and the target. A name that is the target
+    plus a variant ("Schmelzkäse light" → "Schmelzkäse") keeps the variant as note.
+    """
+    keys = {n.casefold() for n in b.names}
+    target_key = b.target.casefold()
+    with tx() as c:
+        rows = recipe_ingredients(c)
+        affected = [i for _, ings in rows for i in ings if (i.get("name") or "").strip().casefold() in keys | {target_key}]
+        if not any((i["name"].strip().casefold() in keys) for i in affected):
+            raise HTTPException(404, "Zutat nicht gefunden")
+        category = Counter(i.get("category") or "Sonstiges" for i in affected).most_common(1)[0][0]
+        changed = 0
+        for rid, ings in rows:
+            hit = False
+            for i in ings:
+                name = (i.get("name") or "").strip()
+                if name.casefold() not in keys | {target_key}:
+                    continue
+                if name.casefold().startswith(target_key + " ") and name.casefold() != target_key:
+                    variant = " ".join(name.split()[len(b.target.split()):])  # casefold may change length
+                    i["note"] = f"{variant}, {i['note']}" if i.get("note") else variant
+                i["name"], i["category"] = b.target, category
+                hit = True
+            if hit:
+                run(c, "UPDATE recipes SET ingredients=? WHERE id=?", json.dumps(ings, ensure_ascii=False), rid)
+                changed += 1
+        rebuild_list(c)
+    return {"recipes": changed}
 
 
 # --- Plan --------------------------------------------------------------------
