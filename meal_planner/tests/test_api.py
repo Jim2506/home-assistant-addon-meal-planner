@@ -319,3 +319,84 @@ def test_check_by_key_survives_a_rebuild(client, make_recipe):
     client.post("/api/shopping/recipes", json={"recipe_id": make_recipe("B", 2, [MILK])})  # rebuild
     client.post("/api/shopping/check", json={"name": "Zwiebel", "unit": "Stk.", "checked": True})
     assert items(client)["Zwiebel"] == (1, "Stk.", 1)
+
+
+# --- Collections --------------------------------------------------------------------
+
+def colls(client):
+    return {c["name"]: c["count"] for c in client.get("/api/collections").json()}
+
+
+def new_recipe(client, collection, title="R"):
+    return client.post("/api/recipes", json={**MANUAL, "title": title, "collection": collection}).json()
+
+
+def test_empty_default_collection_is_hidden(client):
+    assert client.get("/api/collections").json() == []
+
+
+def test_collections_count_recipes_default_first_then_creation_order(client):
+    client.post("/api/collections", json={"name": "Mittag"})
+    new_recipe(client, "Abends")
+    new_recipe(client, "")
+    new_recipe(client, "mittag")  # case-insensitive: lands in "Mittag"
+    assert list(colls(client).items()) == [("Unsortiert", 1), ("Mittag", 1), ("Abends", 1)]
+    assert new_recipe(client, "ABENDS")["collection"] == "Abends"
+
+
+def test_collection_thumbnails_newest_first_max_three(client):
+    ids = [new_recipe(client, "Mittag", f"R{n}")["id"] for n in range(4)]
+    for rid in ids:
+        main.q("UPDATE recipes SET thumbnail=? WHERE id=?", f"thumbs/{rid}.jpg", rid)
+    mittag = next(c for c in client.get("/api/collections").json() if c["name"] == "Mittag")
+    assert mittag["thumbs"] == [f"thumbs/{rid}.jpg" for rid in reversed(ids[1:])]
+
+
+def test_create_empty_collection_and_duplicate(client):
+    r = client.post("/api/collections", json={"name": "  Frühstück "})
+    assert r.json()["name"] == "Frühstück"
+    assert colls(client) == {"Frühstück": 0}
+    dup = client.post("/api/collections", json={"name": "frühstück"})
+    assert dup.status_code == 409
+    assert dup.json()["detail"] == "Die Sammlung „Frühstück“ gibt es schon"
+    assert client.post("/api/collections", json={"name": " "}).json()["detail"] == "Ungültige Eingabe: Name"
+
+
+def test_rename_collection_moves_recipes(client):
+    cid = client.post("/api/collections", json={"name": "Mitag"}).json()["id"]
+    rid = new_recipe(client, "Mitag")["id"]
+    assert client.put(f"/api/collections/{cid}", json={"name": "Mittag"}).status_code == 200
+    assert colls(client) == {"Mittag": 1}
+    assert client.get(f"/api/recipes/{rid}").json()["collection"] == "Mittag"
+    assert client.put(f"/api/collections/{cid}", json={"name": "MITTAG"}).status_code == 200  # case-only rename
+    other = client.post("/api/collections", json={"name": "Abends"}).json()["id"]
+    assert client.put(f"/api/collections/{other}", json={"name": "mittag"}).status_code == 409
+
+
+def test_delete_collection_moves_recipes_to_default(client):
+    cid = client.post("/api/collections", json={"name": "Abends"}).json()["id"]
+    new_recipe(client, "Abends")
+    new_recipe(client, "Abends")
+    assert client.delete(f"/api/collections/{cid}").json() == {"moved": 2}
+    assert colls(client) == {"Unsortiert": 2}
+
+
+def test_default_collection_is_protected(client):
+    new_recipe(client, "")
+    default = client.get("/api/collections").json()[0]
+    assert client.put(f"/api/collections/{default['id']}", json={"name": "X"}).status_code == 400
+    assert client.delete(f"/api/collections/{default['id']}").status_code == 400
+    assert client.delete("/api/collections/999").status_code == 404
+
+
+def test_import_registers_collection(client, monkeypatch):
+    monkeypatch.setattr(importer, "import_one", lambda url, caption, cookies: dict(FAKE_RECIPE))
+    client.post("/api/recipes/import", json={"caption": "x", "collection": "Neu"})
+    assert colls(client) == {"Neu": 1}
+
+
+def test_init_db_registers_existing_collection_names(client, make_recipe):
+    for name in ("B", "A", "B"):
+        main.q("INSERT INTO recipes(title,servings,collection,ingredients,steps) VALUES('t',2,?,'[]','[]')", name)
+    main.init_db()
+    assert list(colls(client)) == ["B", "A"]

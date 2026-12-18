@@ -8,7 +8,7 @@ From [decision 0006](decisions/0006-continue-custom-addon.md), in order:
 2. [x] **Web page import**: done, see [0008](decisions/0008-web-page-import.md).
 3. [x] **Manual recipe entry and editing**: done, see [0009](decisions/0009-recipe-editor.md).
 4. [x] **Offline-tolerant shopping list**: done, see [0010](decisions/0010-offline-shopping-list.md).
-5. [ ] **Collections grid** with "create collection"; recipe search.
+5. [x] **Collections grid** with "create collection"; recipe search: done, see [0011](decisions/0011-collections.md).
 6. [ ] **Frontend restructure** into ES modules, no build step (maybe Lit).
 
 Later: HA to-do sync (Assist voice, widgets), automatic plan suggestions, sharing.
@@ -29,6 +29,7 @@ Roughly by priority.
 ## Recipes
 
 - No photo upload; manually created recipes have no thumbnail.
+- A recipe belongs to exactly one collection.
 - Unknown servings silently default to 2 on import; fixable in the editor, but not flagged in the UI.
 - Ingredient name field in the editor is narrow on small phones (revisit with the frontend restructure).
 
@@ -41,6 +42,6 @@ Roughly by priority.
 
 ## Engineering
 
-- Tests cover API, shopping rules and importer offline; there is no CI yet. The UI has no automated browser tests (Playwright checks were run by hand for the recipe editor and the offline list; Playwright can drive the installed Edge via `channel="msedge"`, and `context.set_offline()` simulates dead spots).
+- Tests cover API, shopping rules and importer offline; there is no CI yet. The UI has no automated browser tests (Playwright checks were run by hand for the recipe editor, the offline list and the collections grid; Playwright can drive the installed Edge via `channel="msedge"`, and `context.set_offline()` simulates dead spots).
 - Only additive migrations (`ensure_column()` in `main.py`); no versioned migrations for renames or data changes.
 - `requirements.txt` is unpinned (reproducibility vs. fresh yt-dlp).

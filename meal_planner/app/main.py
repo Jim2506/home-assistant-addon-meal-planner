@@ -65,6 +65,8 @@ SCHEMA = (
     "CREATE TABLE IF NOT EXISTS shopping_recipes(id INTEGER PRIMARY KEY, plan_id INTEGER UNIQUE, recipe_id INTEGER NOT NULL, servings INTEGER NOT NULL)",
     # manual=1: added by hand. manual=0: derived from shopping_recipes by rebuild_list().
     # cleared=1: derived item removed via "clear checked"; hidden, but kept so a rebuild doesn't resurrect it.
+    # Registry of collection names (decision 0011); recipes.collection holds the name.
+    "CREATE TABLE IF NOT EXISTS collections(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE)",
     "CREATE TABLE IF NOT EXISTS shopping(id INTEGER PRIMARY KEY, name TEXT, amount REAL, unit TEXT, category TEXT, checked INTEGER DEFAULT 0, manual INTEGER DEFAULT 0, cleared INTEGER DEFAULT 0)",
 )
 
@@ -80,6 +82,20 @@ def init_db():
         for stmt in SCHEMA:
             run(c, stmt)
         ensure_column(c, "shopping", "cleared", "cleared INTEGER DEFAULT 0")
+        # Register the default and every collection name already used by recipes (oldest first).
+        run(c, "INSERT OR IGNORE INTO collections(name) VALUES(?)", DEFAULT_COLLECTION)
+        run(c, "INSERT OR IGNORE INTO collections(name) SELECT collection FROM recipes "
+               "WHERE trim(coalesce(collection,''))<>'' GROUP BY collection ORDER BY min(id)")
+
+
+DEFAULT_COLLECTION = "Unsortiert"
+
+
+def ensure_collection(c, name):
+    """Register a collection name if new; return its canonical spelling (names are case-insensitive)."""
+    name = (name or "").strip() or DEFAULT_COLLECTION
+    run(c, "INSERT OR IGNORE INTO collections(name) VALUES(?)", name)
+    return run(c, "SELECT name FROM collections WHERE name=?", name)[0]["name"]
 
 
 init_db()
@@ -210,16 +226,17 @@ def recipes():
     return [parse_recipe(r) for r in q("SELECT * FROM recipes ORDER BY id DESC")]
 
 
-def recipe_values(b: RecipeIn):
-    return (b.title, b.servings, b.collection, b.source_url,
+def recipe_values(b: RecipeIn, collection):
+    return (b.title, b.servings, collection, b.source_url,
             json.dumps([i.model_dump() for i in b.ingredients], ensure_ascii=False),
             json.dumps(b.steps, ensure_ascii=False))
 
 
 @app.post("/api/recipes")
 def create_recipe(b: RecipeIn):
-    rid = q("INSERT INTO recipes(title,servings,collection,source_url,ingredients,steps) VALUES(?,?,?,?,?,?)",
-            *recipe_values(b))
+    with tx() as c:
+        rid = run(c, "INSERT INTO recipes(title,servings,collection,source_url,ingredients,steps) VALUES(?,?,?,?,?,?)",
+                  *recipe_values(b, ensure_collection(c, b.collection)))
     return recipe(rid)
 
 
@@ -227,7 +244,7 @@ def create_recipe(b: RecipeIn):
 def update_recipe(rid: int, b: RecipeIn):
     with tx() as c:
         cur = c.execute("UPDATE recipes SET title=?,servings=?,collection=?,source_url=?,ingredients=?,steps=? WHERE id=?",
-                        (*recipe_values(b), rid))
+                        (*recipe_values(b, ensure_collection(c, b.collection)), rid))
         if not cur.rowcount:
             raise HTTPException(404, "Rezept nicht gefunden")
         rebuild_list(c)  # ingredients or servings may have changed for recipes on the list
@@ -243,11 +260,12 @@ def import_recipe(b: ImportIn):
         r = importer.import_one(b.url, b.caption, cookies)
     except Exception as e:
         raise HTTPException(422, str(e))
-    rid = q(
-        "INSERT INTO recipes(title,servings,collection,source_url,ingredients,steps) VALUES(?,?,?,?,?,?)",
-        r["title"], r["servings"] or 2, b.collection, b.url,
-        json.dumps(r["ingredients"], ensure_ascii=False), json.dumps(r["steps"], ensure_ascii=False),
-    )
+    with tx() as c:
+        rid = run(
+            c, "INSERT INTO recipes(title,servings,collection,source_url,ingredients,steps) VALUES(?,?,?,?,?,?)",
+            r["title"], r["servings"] or 2, ensure_collection(c, b.collection), b.url,
+            json.dumps(r["ingredients"], ensure_ascii=False), json.dumps(r["steps"], ensure_ascii=False),
+        )
     if r.get("thumbnail"):  # Instagram image URLs expire, so store a local copy
         try:
             img = requests.get(r["thumbnail"], timeout=20)
@@ -279,6 +297,70 @@ def del_recipe(rid: int):
     except OSError:
         pass
     return {"ok": True}
+
+
+# --- Collections ---------------------------------------------------------------
+
+class CollectionIn(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
+def get_collection(c, cid):
+    row = run(c, "SELECT id,name FROM collections WHERE id=?", cid)
+    if not row:
+        raise HTTPException(404, "Sammlung nicht gefunden")
+    if row[0]["name"].casefold() == DEFAULT_COLLECTION.casefold():
+        raise HTTPException(400, f"„{DEFAULT_COLLECTION}“ kann nicht geändert werden")
+    return row[0]
+
+
+@app.get("/api/collections")
+def collections():
+    """Collections with recipe count and up to 3 newest thumbnails; the default first, then by creation.
+    An empty default collection is left out."""
+    with tx() as c:
+        cols = run(c, "SELECT c.id, c.name, COUNT(r.id) count FROM collections c "
+                      "LEFT JOIN recipes r ON c.name = r.collection GROUP BY c.id "
+                      "ORDER BY c.name <> ?, c.id", DEFAULT_COLLECTION)
+        thumbs = run(c, "SELECT collection, thumbnail FROM recipes WHERE thumbnail IS NOT NULL ORDER BY id DESC")
+    by_name = {}
+    for t in thumbs:
+        by_name.setdefault((t["collection"] or "").casefold(), []).append(t["thumbnail"])
+    return [{**col, "thumbs": by_name.get(col["name"].casefold(), [])[:3]} for col in cols
+            if col["count"] or col["name"].casefold() != DEFAULT_COLLECTION.casefold()]
+
+
+@app.post("/api/collections")
+def create_collection(b: CollectionIn):
+    with tx() as c:
+        if dup := run(c, "SELECT name FROM collections WHERE name=?", b.name):
+            raise HTTPException(409, f"Die Sammlung „{dup[0]['name']}“ gibt es schon")
+        cid = run(c, "INSERT INTO collections(name) VALUES(?)", b.name)
+    return {"id": cid, "name": b.name}
+
+
+@app.put("/api/collections/{cid}")
+def rename_collection(cid: int, b: CollectionIn):
+    """Rename and move its recipes along; a case-only rename of the same collection is allowed."""
+    with tx() as c:
+        old = get_collection(c, cid)
+        if dup := run(c, "SELECT name FROM collections WHERE name=? AND id<>?", b.name, cid):
+            raise HTTPException(409, f"Die Sammlung „{dup[0]['name']}“ gibt es schon")
+        run(c, "UPDATE collections SET name=? WHERE id=?", b.name, cid)
+        run(c, "UPDATE recipes SET collection=? WHERE collection=? COLLATE NOCASE", b.name, old["name"])
+    return {"id": cid, "name": b.name}
+
+
+@app.delete("/api/collections/{cid}")
+def delete_collection(cid: int):
+    """Delete a collection; its recipes move to the default collection."""
+    with tx() as c:
+        old = get_collection(c, cid)
+        target = ensure_collection(c, DEFAULT_COLLECTION)
+        moved = c.execute("UPDATE recipes SET collection=? WHERE collection=? COLLATE NOCASE",
+                          (target, old["name"])).rowcount
+        run(c, "DELETE FROM collections WHERE id=?", cid)
+    return {"moved": moved}
 
 
 # --- Plan --------------------------------------------------------------------

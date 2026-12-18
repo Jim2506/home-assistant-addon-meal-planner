@@ -21,7 +21,10 @@ input[type=checkbox]{width:auto}
 dialog{border:0;border-radius:16px;width:min(92vw,420px);max-height:88vh;overflow:auto;background:var(--bg);color:var(--fg)}
 dialog h4{margin:16px 0 4px}dialog li{margin:4px 0}dialog a{color:var(--g)}
 .hero{width:100%;max-height:220px;object-fit:cover;border-radius:12px}
-.chips{display:flex;gap:8px;overflow-x:auto;padding:0 16px}.chips button{background:var(--card);color:var(--fg);border:1px solid var(--ln);white-space:nowrap}.chips .on{background:var(--g);color:#fff}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:8px 16px}.tile{background:var(--card);border:1px solid var(--ln);border-radius:14px;overflow:hidden;cursor:pointer}
+.tile b{display:block;padding:8px 10px 0}.tile small{display:block;padding:2px 10px 10px;color:var(--mut)}
+.collage{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;height:96px;background:var(--ln)}.collage img{width:100%;height:96px;object-fit:cover}
+.tile.new{display:flex;align-items:center;justify-content:center;text-align:center;min-height:150px;border-style:dashed;color:var(--g);font-weight:700}
 .wk{display:flex;align-items:center;justify-content:space-between;padding:0 16px}
 .hd{display:flex;align-items:center;padding-right:8px}.hd h2{flex:1}.mut{color:var(--mut)}
 .cart{font-size:20px;opacity:.35;filter:grayscale(1)}.cart.on{opacity:1;filter:none;background:#e8f2e6}
@@ -43,7 +46,7 @@ const api=async(p,m='GET',b)=>{let r;try{r=await fetch('api/'+p,{method:m,header
 const iso=d=>d.toLocaleDateString('sv-SE'),img=t=>t?`<img src="${esc(t)}" loading="lazy">`:'<div class="ph"></div>';
 const fmt=(a,u)=>{if(a==null)return'n.B.';if((u=='g'||u=='ml')&&a>=1000){a/=1000;u=u=='g'?'kg':'l'}return(Math.round(a*10)/10).toString().replace('.',',')+(u?' '+u:'')};
 const monday=d=>{d=new Date(d);d.setHours(12);d.setDate(d.getDate()-(d.getDay()+6)%7);return d};
-let tab='plan',coll='Alle',wk=monday(new Date()),shopSig='',recOpen=false;
+let tab='plan',coll=null,wk=monday(new Date()),shopSig='',recOpen=false;
 window.onunhandledrejection=e=>alert(e.reason.message);
 function dlg(h){const d=$('#dlg');if(h===undefined)return d.close();d.innerHTML=h;d.showModal()}
 async function render(){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t==tab));
@@ -68,10 +71,37 @@ async function cart(pid,lid){await(lid?api('shopping/recipes/'+lid,'DELETE'):api
 // Put the displayed week on the list; in the current week only from today on
 async function week(){const e=new Date(wk);e.setDate(e.getDate()+7);const s=iso(wk),t=iso(new Date()),end=iso(e);
  await api('shopping/recipes/range','POST',{start:t>s&&t<end?t:s,end});tab='shop';render()}
-async function viewRec(){const rs=await api('recipes'),cs=['Alle',...new Set(rs.map(r=>r.collection))];if(!cs.includes(coll))coll='Alle';
- let h=`<h2>Sammlungen</h2><div class="chips">${cs.map(c=>`<button class="${c==coll?'on':''}" data-c="${esc(c)}" onclick="coll=this.dataset.c;render()">${esc(c)}</button>`).join('')}</div>`;
- for(const r of rs.filter(r=>coll=='Alle'||r.collection==coll))h+=`<div class="card" onclick="showRec(${r.id})">${img(r.thumbnail)}<b>${esc(r.title)}<small>${r.servings} Portionen · ${r.ingredients.length} Zutaten</small></b><button class="g" onclick="event.stopPropagation();delRec(${r.id})">✕</button></div>`;
- return h+`<button class="add" onclick="impDlg()">+ Rezept hinzufügen</button>`}
+// --- Collections (decision 0011): grid overview, one collection, search across all recipes ---
+// coll: null = overview, '*' = all recipes, otherwise a collection name. rq: search text.
+let recs=[],cols=[],rq='';
+const curColl=()=>coll&&coll!='*'?coll:'Unsortiert';
+const count=n=>`${n} ${n==1?'Rezept':'Rezepte'}`;
+async function viewRec(){[recs,cols]=await Promise.all([api('recipes'),api('collections')]);
+ if(coll&&coll!='*'&&!cols.some(c=>c.name==coll))coll=null;
+ return coll?viewColl():`<h2>Sammlungen</h2><div class="row"><input id="q" type="search" placeholder="Rezepte durchsuchen …" value="${esc(rq)}"
+  oninput="rq=this.value;$('#rv').innerHTML=recBody()"></div><div id="rv">${recBody()}</div><button class="add" onclick="impDlg()">+ Rezept hinzufügen</button>`}
+// Search matches title and ingredient names; without search text: the collection grid.
+function recBody(){const t=rq.trim().toLowerCase();
+ if(t){const hits=recs.filter(r=>r.title.toLowerCase().includes(t)||r.ingredients.some(i=>i.name.toLowerCase().includes(t)));
+  return hits.length?hits.map(r=>recCard(r,true)).join(''):'<p class="row mut">Keine Rezepte gefunden.</p>'}
+ const all={name:'*',label:'Alle Rezepte',count:recs.length,thumbs:recs.filter(r=>r.thumbnail).slice(0,3).map(r=>r.thumbnail)};
+ return `<div class="grid">${[all,...cols].map(tile).join('')}<div class="tile new" onclick="newColl()"><span>＋<br>Sammlung erstellen</span></div></div>`}
+const tile=c=>`<div class="tile" data-c="${esc(c.name)}" onclick="coll=this.dataset.c;render()"><div class="collage">${c.thumbs.map(t=>`<img src="${esc(t)}" loading="lazy">`).join('')}</div>
+ <b>${esc(c.label||c.name)}</b><small>${count(c.count)}</small></div>`;
+const recCard=(r,showColl)=>`<div class="card" onclick="showRec(${r.id})">${img(r.thumbnail)}<b>${esc(r.title)}<small>${r.servings} Portionen · ${r.ingredients.length} Zutaten${showColl?' · '+esc(r.collection):''}</small></b><button class="g" onclick="event.stopPropagation();delRec(${r.id})">✕</button></div>`;
+function viewColl(){const all=coll=='*',c=cols.find(x=>x.name==coll),rs=all?recs:recs.filter(r=>r.collection.toLowerCase()==coll.toLowerCase());
+ return `<div class="hd"><button class="g" onclick="coll=null;render()" title="Zurück">‹</button><h2>${esc(all?'Alle Rezepte':coll)}</h2>${!all&&coll!='Unsortiert'?`<button class="g" onclick="collMenu(${c.id})" title="Sammlung bearbeiten">⋯</button>`:''}</div>`+
+  (rs.length?rs.map(r=>recCard(r,all)).join(''):'<p class="row mut">Noch keine Rezepte in dieser Sammlung.</p>')+`<button class="add" onclick="impDlg()">+ Rezept hinzufügen</button>`}
+function collDlg(title,value,action){dlg(`<h3>${title}</h3><input id="cn" value="${esc(value)}" placeholder="Name der Sammlung" onkeydown="if(event.key=='Enter')${action}"><p id="cm" class="err"></p>
+ <button onclick="${action}">Speichern</button> <button class="g" onclick="dlg()">Abbrechen</button>`);$('#cn').focus()}
+const newColl=()=>collDlg('Neue Sammlung','','saveColl()');
+async function saveColl(id){const name=$('#cn').value.trim();if(!name)return $('#cm').textContent='Bitte einen Namen eingeben.';
+ try{const r=await api(id?'collections/'+id:'collections',id?'PUT':'POST',{name});coll=r.name;dlg();render()}catch(e){$('#cm').textContent=e.message}}
+function collMenu(id){const c=cols.find(x=>x.id==id);dlg(`<h3>${esc(c.name)}</h3><p class="mut">${count(c.count)}</p>
+ <button onclick="collDlg('Sammlung umbenennen',cols.find(x=>x.id==${id}).name,'saveColl(${id})')">Umbenennen</button> <button class="g" onclick="delColl(${id})">Löschen</button> <button class="g" onclick="dlg()">Abbrechen</button>`)}
+async function delColl(id){const c=cols.find(x=>x.id==id);
+ if(!confirm(c.count?`Sammlung „${c.name}“ löschen? ${count(c.count)} ${c.count==1?'wird':'werden'} nach „Unsortiert“ verschoben.`:`Sammlung „${c.name}“ löschen?`))return;
+ await api('collections/'+id,'DELETE');coll=null;dlg();render()}
 // Recipe detail; opened from the planner it scales amounts to the planned servings
 async function showRec(id,s){const r=await api('recipes/'+id),sv=s||r.servings,f=s&&r.servings?s/r.servings:1;
  const src=/^https?:\/\//.test(r.source_url||'')?` · <a href="${esc(r.source_url)}" target="_blank" rel="noopener">Original ansehen</a>`:'';
@@ -90,8 +120,8 @@ function ingRow(i={}){const m=META,o=(xs,cur)=>xs.map(x=>`<option ${x==cur?'sele
  <select class="iu"><option value="">–</option>${o(m.units,i.unit)}</select><input class="in" placeholder="Zutat" value="${esc(i.name)}">
  <button class="g" onclick="this.closest('.ing').remove()">✕</button><select class="ic">${o(m.categories,i.category||'Sonstiges')}</select>
  <input class="io" placeholder="Hinweis (optional)" value="${esc(i.note)}"></div>`)}
-async function editRec(id){const[m,rs,r]=await Promise.all([meta(),api('recipes'),id?api('recipes/'+id):null]);
- const cs=[...new Set(rs.map(x=>x.collection))],v=r||{servings:2,collection:coll=='Alle'?'Unsortiert':coll,ingredients:[],steps:[]};
+async function editRec(id){const[m,cl,r]=await Promise.all([meta(),api('collections'),id?api('recipes/'+id):null]);
+ const cs=cl.map(x=>x.name),v=r||{servings:2,collection:curColl(),ingredients:[],steps:[]};
  dlg(`<h3>${id?'Rezept bearbeiten':'Neues Rezept'}</h3><label>Titel<input id="et" value="${esc(v.title)}"></label>
  <div class="two"><label>Portionen<input id="es" type="number" min="1" max="100" value="${v.servings}"></label>
  <label>Sammlung<input id="ec" list="colls" value="${esc(v.collection)}"></label></div><datalist id="colls">${cs.map(c=>`<option value="${esc(c)}">`).join('')}</datalist>
@@ -112,7 +142,7 @@ async function saveRec(id){const err=t=>{$('#em').textContent=t};const ings=[];
  if(!(body.servings>=1))return err('Portionen müssen mindestens 1 sein.');
  try{const r=await api(id?'recipes/'+id:'recipes',id?'PUT':'POST',body);await render();showRec(r.id)}catch(e){err(e.message)}}
 async function delRec(id){if(confirm('Rezept löschen?')){await api('recipes/'+id,'DELETE');render()}}
-function impDlg(){dlg(`<h3>Rezept hinzufügen</h3><input id="u" placeholder="Link (Instagram oder Rezeptseite)"><textarea id="c" rows="4" placeholder="Optional: Beschreibungstext einfügen, falls der Link nicht klappt"></textarea><input id="k" placeholder="Sammlung" value="${coll=='Alle'?'Unsortiert':esc(coll)}"><p id="m"></p><button id="ib" onclick="imp()">Importieren</button> <button class="g" onclick="editRec()">Manuell eingeben</button> <button class="g" onclick="dlg()">Abbrechen</button>`)}
+function impDlg(){dlg(`<h3>Rezept hinzufügen</h3><input id="u" placeholder="Link (Instagram oder Rezeptseite)"><textarea id="c" rows="4" placeholder="Optional: Beschreibungstext einfügen, falls der Link nicht klappt"></textarea><input id="k" placeholder="Sammlung" list="kcolls" value="${esc(curColl())}"><datalist id="kcolls">${cols.map(c=>`<option value="${esc(c.name)}">`).join('')}</datalist><p id="m"></p><button id="ib" onclick="imp()">Importieren</button> <button class="g" onclick="editRec()">Manuell eingeben</button> <button class="g" onclick="dlg()">Abbrechen</button>`)}
 async function imp(){const m=$('#m');m.textContent='Importiere … (kann bis zu einer Minute dauern)';$('#ib').disabled=true;
  try{await api('recipes/import','POST',{url:$('#u').value.trim()||null,caption:$('#c').value.trim()||null,collection:$('#k').value.trim()||'Unsortiert'});dlg();render()}
  catch(e){m.textContent='Fehlgeschlagen: '+e.message;$('#ib').disabled=false}}

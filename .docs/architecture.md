@@ -29,7 +29,8 @@ One container, one process. The add-on is reachable only through HA ingress (no 
 
 | Table | Columns | Notes |
 |---|---|---|
-| `recipes` | `id, title, servings, collection, source_url, thumbnail, ingredients, steps` | `ingredients`/`steps` are JSON text. `collection` is a free-text label ("Sammlung"). `thumbnail` is a relative path `thumbs/<id>.jpg` or NULL. Unknown servings default to 2. |
+| `recipes` | `id, title, servings, collection, source_url, thumbnail, ingredients, steps` | `ingredients`/`steps` are JSON text. `collection` is the canonical collection name. `thumbnail` is a relative path `thumbs/<id>.jpg` or NULL. Unknown servings default to 2. |
+| `collections` | `id, name` | Registry of collection names, `UNIQUE COLLATE NOCASE`; "Unsortiert" always exists ([0011](decisions/0011-collections.md)). |
 | `plan` | `id, day, recipe_id, servings` | `day` is ISO `YYYY-MM-DD`. Deleted with its recipe. |
 | `shopping_recipes` | `id, plan_id, recipe_id, servings` | Recipes on the shopping list. `plan_id` UNIQUE, NULL when added from the collections. Deleted with its plan entry or recipe. |
 | `shopping` | `id, name, amount, unit, category, checked, manual, cleared` | `manual=1`: added by hand, never touched by rebuilds. `manual=0`: derived from `shopping_recipes`. `cleared=1`: derived item hidden via "clear checked". |
@@ -51,6 +52,10 @@ All under the ingress root; JSON in/out; error `detail` strings are German (show
 | PUT | `api/recipes/{id}` | Replace a recipe's fields (thumbnail kept); rebuilds the shopping list |
 | POST | `api/recipes/import` | `{url?, caption?, collection}`: run importer, store recipe, download thumbnail |
 | DELETE | `api/recipes/{id}` | Delete recipe, its plan entries and thumbnail |
+| GET | `api/collections` | `[{id, name, count, thumbs}]`; "Unsortiert" first (hidden while empty), then creation order |
+| POST | `api/collections` | `{name}`: create (409 if it exists, case-insensitive) |
+| PUT | `api/collections/{id}` | `{name}`: rename, recipes follow |
+| DELETE | `api/collections/{id}` | Delete; recipes move to "Unsortiert" → `{moved}` |
 | GET | `api/plan?start=YYYY-MM-DD&days=7` | Plan entries in range, joined with title/thumbnail; `list_id` set if on the shopping list |
 | POST | `api/plan` | `{day, recipe_id, servings?}` |
 | DELETE | `api/plan/{id}` | Remove plan entry (and take it off the list) |
@@ -72,7 +77,7 @@ Driven by `shopping_recipes` ([0007](decisions/0007-per-recipe-shopping-list.md)
 
 ## Frontend
 
-Single file `app/static/index.html`, no build step. Three tabs: Planer (🛒 per meal toggles it on the list, "Woche auf die Einkaufsliste"), Sammlungen (recipe dialog can put a recipe on the list or open the editor; import dialog offers manual entry), Einkaufsliste (collapsible "Für N Rezepte", "Liste leeren"). Full re-render via `innerHTML` after each action; all dynamic text goes through `esc()`. The shopping tab renders from a `localStorage` cache plus a persistent queue of pending changes (check, add, clear checked), so it works through dead spots ([0010](decisions/0010-offline-shopping-list.md)). It syncs (flush queue, then fetch) every 5 s, on returning to the app and on the `online` event, and re-renders only on change, not while typing or while a dialog is open. All requests time out after 8 s; connection problems raise errors with `offline=true`.
+Single file `app/static/index.html`, no build step. Three tabs: Planer (🛒 per meal toggles it on the list, "Woche auf die Einkaufsliste"), Sammlungen (grid of collection tiles with collage, search over titles and ingredients, collection view with rename/delete; recipe dialog can put a recipe on the list or open the editor; import dialog offers manual entry), Einkaufsliste (collapsible "Für N Rezepte", "Liste leeren"). Full re-render via `innerHTML` after each action; all dynamic text goes through `esc()`. The shopping tab renders from a `localStorage` cache plus a persistent queue of pending changes (check, add, clear checked), so it works through dead spots ([0010](decisions/0010-offline-shopping-list.md)). It syncs (flush queue, then fetch) every 5 s, on returning to the app and on the `online` event, and re-renders only on change, not while typing or while a dialog is open. All requests time out after 8 s; connection problems raise errors with `offline=true`.
 
 ## Import pipeline
 

@@ -18,6 +18,15 @@ Rezepte aus Instagram importieren, im Wochenplaner einplanen und daraus eine Ein
 
 Rezepte, deren Zutaten nur in den Kommentaren stehen („Kommentiere REZEPT“), können nicht importiert werden.
 
+## Sammlungen
+
+Der Reiter **Sammlungen** zeigt alle Sammlungen als Kacheln mit Vorschaubildern und Anzahl der Rezepte; **Alle Rezepte** zeigt alles auf einmal.
+
+- **Neue Sammlung:** Kachel **Sammlung erstellen**. Rezepte landen außerdem automatisch in der Sammlung, die beim Import oder im Rezept eingetragen ist; Groß- und Kleinschreibung spielt dabei keine Rolle.
+- **Umbenennen oder löschen:** Sammlung öffnen → **⋯**. Beim Löschen wandern die Rezepte nach „Unsortiert“; „Unsortiert“ selbst bleibt immer bestehen.
+- **Rezept verschieben:** Rezept öffnen → **Bearbeiten** → Sammlung ändern.
+- **Suche:** Das Suchfeld oben durchsucht alle Rezepte nach Titel und Zutaten, z. B. „Linsen“ oder „Hähnchen“.
+
 ## Rezept selbst eingeben oder korrigieren
 
 - **Neu:** im Dialog **+ Rezept hinzufügen** auf **Manuell eingeben** tippen.
