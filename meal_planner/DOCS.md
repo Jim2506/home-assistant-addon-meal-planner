@@ -18,6 +18,15 @@ Rezepte aus Instagram importieren, im Wochenplaner einplanen und daraus eine Ein
 
 Rezepte, deren Zutaten nur in den Kommentaren stehen („Kommentiere REZEPT“), können nicht importiert werden.
 
+## Rezept selbst eingeben oder korrigieren
+
+- **Neu:** im Dialog **+ Rezept hinzufügen** auf **Manuell eingeben** tippen.
+- **Korrigieren:** Rezept öffnen → **Bearbeiten**. So lassen sich auch Fehler beim Import beheben, z. B. falsche Mengen, Einheiten, Kategorien oder Portionen.
+
+Je Zutat gibt es Menge, Einheit, Name, Kategorie und einen optionalen Hinweis. Mengen dürfen mit Komma oder als Bruch eingegeben werden (`1,5` oder `1/2`). Die Zubereitung steht in einem Textfeld, ein Schritt pro Zeile. Ist ein bearbeitetes Rezept auf der Einkaufsliste, wird die Liste automatisch angepasst.
+
+Für längere Rezepte geht es oft schneller, den Text in das Textfeld beim Import einzufügen und mit **Importieren** auslesen zu lassen.
+
 ## Einkaufsliste
 
 - **🛒 im Planer** setzt ein geplantes Gericht auf die Einkaufsliste oder nimmt es wieder herunter.

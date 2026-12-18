@@ -6,7 +6,7 @@ From [decision 0006](decisions/0006-continue-custom-addon.md), in order:
 
 1. [x] **Shopping list per recipe**: done, see [0007](decisions/0007-per-recipe-shopping-list.md).
 2. [x] **Web page import**: done, see [0008](decisions/0008-web-page-import.md).
-3. [ ] **Manual recipe entry and editing.**
+3. [x] **Manual recipe entry and editing**: done, see [0009](decisions/0009-recipe-editor.md).
 4. [ ] **Offline-tolerant shopping list**: local cache, queued check-offs.
 5. [ ] **Collections grid** with "create collection"; recipe search.
 6. [ ] **Frontend restructure** into ES modules, no build step (maybe Lit).
@@ -28,8 +28,9 @@ Roughly by priority.
 
 ## Recipes
 
-- No editing of imported recipes (fixing wrong LLM extraction, moving to another collection).
-- Unknown servings silently default to 2; not visible in the UI.
+- No photo upload; manually created recipes have no thumbnail.
+- Unknown servings silently default to 2 on import; fixable in the editor, but not flagged in the UI.
+- Ingredient name field in the editor is narrow on small phones (revisit with the frontend restructure).
 
 ## Shopping list
 
@@ -39,6 +40,6 @@ Roughly by priority.
 
 ## Engineering
 
-- Tests cover API, shopping rules and importer offline; there is no CI yet, and the UI is untested (no browser tests).
+- Tests cover API, shopping rules and importer offline; there is no CI yet. The UI has no automated browser tests (a Playwright check was run by hand for the recipe editor; Playwright can drive the installed Edge via `channel="msedge"`).
 - Only additive migrations (`ensure_column()` in `main.py`); no versioned migrations for renames or data changes.
 - `requirements.txt` is unpinned (reproducibility vs. fresh yt-dlp).

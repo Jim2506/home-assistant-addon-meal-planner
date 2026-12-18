@@ -3,12 +3,15 @@ import os
 import sqlite3
 from contextlib import contextmanager
 from datetime import date, timedelta
-from typing import Annotated
+from typing import Annotated, Literal
+from urllib.parse import urlparse
 
 import requests
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints, field_validator
 
 # Add-on options must be in the environment before the importer is imported
 # (it reads ANTHROPIC_MODEL at import time).
@@ -88,6 +91,52 @@ class ImportIn(BaseModel):
     collection: str = "Unsortiert"
 
 
+Text = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
+RequiredText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
+class IngredientIn(BaseModel):
+    """Same shape the importer produces, so manual and imported recipes are interchangeable."""
+    name: RequiredText
+    amount: float | None = Field(None, ge=0)
+    unit: Literal[tuple(importer.UNITS)] | None = None
+    note: Text | None = None
+    category: Literal[tuple(importer.CATEGORIES)] = "Sonstiges"
+
+    @field_validator("note")
+    @classmethod
+    def empty_note_is_none(cls, v):
+        return v or None
+
+
+class RecipeIn(BaseModel):
+    """Manual creation and full edit of a recipe (thumbnail is kept as is)."""
+    title: RequiredText
+    servings: int = Field(ge=1, le=100)
+    collection: Text = "Unsortiert"
+    source_url: str | None = None
+    ingredients: list[IngredientIn] = Field(default_factory=list, max_length=200)
+    steps: list[str] = Field(default_factory=list, max_length=100)
+
+    @field_validator("collection")
+    @classmethod
+    def default_collection(cls, v):
+        return v or "Unsortiert"
+
+    @field_validator("steps")
+    @classmethod
+    def drop_empty_steps(cls, v):
+        return [s.strip() for s in v if s.strip()]
+
+    @field_validator("source_url")
+    @classmethod
+    def http_only(cls, v):
+        v = (v or "").strip() or None
+        if v and urlparse(v).scheme not in ("http", "https"):
+            raise ValueError("only http(s) links")
+        return v
+
+
 class PlanIn(BaseModel):
     day: date
     recipe_id: int
@@ -116,6 +165,30 @@ class CheckIn(BaseModel):
 
 app = FastAPI()
 
+# German labels for validation errors; FastAPI's default messages are English.
+FIELD_LABELS = {
+    "title": "Titel", "servings": "Portionen", "collection": "Sammlung", "source_url": "Quelle",
+    "ingredients": "Zutaten", "steps": "Zubereitung", "name": "Name", "amount": "Menge", "unit": "Einheit",
+    "note": "Hinweis", "category": "Kategorie", "day": "Datum", "recipe_id": "Rezept", "plan_id": "Planeintrag",
+    "start": "Start", "end": "Ende", "days": "Tage", "checked": "Abgehakt", "url": "Link", "caption": "Text",
+}
+
+
+@app.exception_handler(RequestValidationError)
+async def german_validation_error(request: Request, exc: RequestValidationError):
+    def where(loc):
+        parts = [p for p in loc if p not in ("body", "query", "path")]
+        return " ".join(f"{p + 1}." if isinstance(p, int) else FIELD_LABELS.get(p, str(p)) for p in parts) or "Anfrage"
+
+    fields = dict.fromkeys(where(e["loc"]) for e in exc.errors())
+    return JSONResponse(status_code=422, content={"detail": "Ungültige Eingabe: " + ", ".join(fields)})
+
+
+@app.get("/api/meta")
+def meta():
+    """Allowed units and categories (store order) for the recipe editor."""
+    return {"units": importer.UNITS, "categories": importer.CATEGORIES}
+
 
 # --- Recipes -----------------------------------------------------------------
 
@@ -128,6 +201,30 @@ def parse_recipe(r):
 @app.get("/api/recipes")
 def recipes():
     return [parse_recipe(r) for r in q("SELECT * FROM recipes ORDER BY id DESC")]
+
+
+def recipe_values(b: RecipeIn):
+    return (b.title, b.servings, b.collection, b.source_url,
+            json.dumps([i.model_dump() for i in b.ingredients], ensure_ascii=False),
+            json.dumps(b.steps, ensure_ascii=False))
+
+
+@app.post("/api/recipes")
+def create_recipe(b: RecipeIn):
+    rid = q("INSERT INTO recipes(title,servings,collection,source_url,ingredients,steps) VALUES(?,?,?,?,?,?)",
+            *recipe_values(b))
+    return recipe(rid)
+
+
+@app.put("/api/recipes/{rid}")
+def update_recipe(rid: int, b: RecipeIn):
+    with tx() as c:
+        cur = c.execute("UPDATE recipes SET title=?,servings=?,collection=?,source_url=?,ingredients=?,steps=? WHERE id=?",
+                        (*recipe_values(b), rid))
+        if not cur.rowcount:
+            raise HTTPException(404, "Rezept nicht gefunden")
+        rebuild_list(c)  # ingredients or servings may have changed for recipes on the list
+    return recipe(rid)
 
 
 @app.post("/api/recipes/import")

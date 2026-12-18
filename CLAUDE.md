@@ -8,6 +8,7 @@ Architecture, data model and API: [.docs/architecture.md](.docs/architecture.md)
 
 - **English:** code, identifiers, comments, docstrings, commit messages, developer docs (this file, `.docs/`, root `README.md`), dev-facing CLI output of `app/importer.py`.
 - **German:** everything a user sees: UI text in `app/static/index.html`, error messages returned by the API (`HTTPException` details, `RuntimeError`s raised in the importer, since they reach the UI), add-on `name`/`description`/`panel_title`, `translations/de.yaml`, `meal_planner/DOCS.md`, category and unit names.
+- Request validation errors are translated centrally (`german_validation_error` + `FIELD_LABELS` in `main.py`); add a label for every new request field.
 - The LLM system prompt and tool schema in `importer.py` stay German on purpose (they steer German output). See [0002](.docs/decisions/0002-language.md).
 
 ## Layout

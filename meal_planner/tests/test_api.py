@@ -224,3 +224,70 @@ def test_frontend_is_served(client, path):
     r = client.get(path)
     assert r.status_code == 200
     assert "Essensplaner" in r.text
+
+
+# --- Manual recipes and editing ---------------------------------------------------
+
+MANUAL = {
+    "title": "  Linsensuppe ", "servings": 4, "collection": "", "source_url": " ",
+    "ingredients": [
+        {"name": "Rote Linsen", "amount": 200, "unit": "g", "category": "Nudeln, Reis & Getreide", "note": ""},
+        {"name": "Zwiebel", "amount": 1, "unit": "Stk.", "category": "Obst & Gemüse", "note": "gewürfelt"},
+        {"name": "Salz", "amount": None, "unit": None},
+    ],
+    "steps": ["Zwiebel anschwitzen.", "  ", "Linsen kochen. "],
+}
+
+
+def test_meta_lists_units_and_categories(client):
+    m = client.get("/api/meta").json()
+    assert m["units"] == importer.UNITS
+    assert m["categories"] == importer.CATEGORIES
+
+
+def test_create_manual_recipe_normalises_input(client):
+    r = client.post("/api/recipes", json=MANUAL)
+    assert r.status_code == 200
+    rec = r.json()
+    assert (rec["title"], rec["servings"], rec["collection"], rec["source_url"], rec["thumbnail"]) == \
+        ("Linsensuppe", 4, "Unsortiert", None, None)
+    assert rec["steps"] == ["Zwiebel anschwitzen.", "Linsen kochen."]
+    assert rec["ingredients"][0]["note"] is None
+    assert rec["ingredients"][2] == {"name": "Salz", "amount": None, "unit": None, "note": None, "category": "Sonstiges"}
+    assert client.get(f"/api/recipes/{rec['id']}").json() == rec
+
+
+def test_update_recipe_rebuilds_shopping_list(client, make_recipe):
+    rid = make_recipe("Alt", 2, [ONION])
+    client.post("/api/shopping/recipes", json={"plan_id": plan(client, rid, servings=2)})
+    check(client, "Zwiebel")
+    body = {**MANUAL, "title": "Neu", "servings": 2,
+            "ingredients": [{"name": "Zwiebel", "amount": 3, "unit": "Stk.", "category": "Obst & Gemüse"}]}
+    r = client.put(f"/api/recipes/{rid}", json=body)
+    assert (r.json()["title"], r.json()["id"]) == ("Neu", rid)
+    assert items(client) == {"Zwiebel": (3, "Stk.", 0)}  # more needed than checked -> unchecked again
+
+
+def test_update_keeps_thumbnail(client, make_recipe):
+    rid = make_recipe()
+    main.q("UPDATE recipes SET thumbnail=? WHERE id=?", f"thumbs/{rid}.jpg", rid)
+    assert client.put(f"/api/recipes/{rid}", json=MANUAL).json()["thumbnail"] == f"thumbs/{rid}.jpg"
+
+
+def test_update_unknown_recipe(client):
+    assert client.put("/api/recipes/999", json=MANUAL).status_code == 404
+
+
+@pytest.mark.parametrize("change,label", [
+    ({"title": "   "}, "Titel"),
+    ({"servings": 0}, "Portionen"),
+    ({"source_url": "javascript:alert(1)"}, "Quelle"),
+    ({"ingredients": [{"name": "X", "unit": "Tasse"}]}, "Zutaten 1. Einheit"),
+    ({"ingredients": [{"name": "X", "category": "Süßes"}]}, "Zutaten 1. Kategorie"),
+    ({"ingredients": [{"name": "X", "amount": -1}]}, "Zutaten 1. Menge"),
+    ({"ingredients": [{"name": " "}]}, "Zutaten 1. Name"),
+])
+def test_recipe_validation_errors_are_german(client, change, label):
+    r = client.post("/api/recipes", json={**MANUAL, **change})
+    assert r.status_code == 422
+    assert r.json()["detail"] == f"Ungültige Eingabe: {label}"

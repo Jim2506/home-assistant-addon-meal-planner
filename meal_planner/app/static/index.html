@@ -25,6 +25,9 @@ dialog h4{margin:16px 0 4px}dialog li{margin:4px 0}dialog a{color:var(--g)}
 .wk{display:flex;align-items:center;justify-content:space-between;padding:0 16px}
 .hd{display:flex;align-items:center;padding-right:8px}.hd h2{flex:1}.mut{color:var(--mut)}
 .cart{font-size:20px;opacity:.35;filter:grayscale(1)}.cart.on{opacity:1;filter:none;background:#e8f2e6}
+.ing{display:grid;grid-template-columns:76px 88px 1fr auto;gap:4px 6px;padding:8px 0;border-bottom:1px solid var(--ln)}
+.ing input,.ing select{margin:0}.ing .ic{grid-column:1/3}.ing .io{grid-column:3/5}.two{display:flex;gap:8px}.two label{flex:1}
+dialog label{display:block;font-size:14px;color:var(--mut)}.err{color:#c62828}
 details{margin:8px 16px;background:var(--card);border:1px solid var(--ln);border-radius:14px}summary{padding:12px 16px;font-weight:700;color:var(--g);cursor:pointer}
 </style></head><body><div id="app"></div>
 <nav><button data-t="plan" onclick="tab='plan';render()">Planer</button><button data-t="rec" onclick="tab='rec';render()">Sammlungen</button><button data-t="shop" onclick="tab='shop';render()">Einkaufsliste</button></nav>
@@ -68,11 +71,42 @@ async function showRec(id,s){const r=await api('recipes/'+id),sv=s||r.servings,f
  const src=/^https?:\/\//.test(r.source_url||'')?` · <a href="${esc(r.source_url)}" target="_blank" rel="noopener">Original ansehen</a>`:'';
  const ing=r.ingredients.map(i=>`<li><b>${i.amount==null?'':fmt(i.amount*f,i.unit)}</b> ${esc(i.name)}${i.note?` <small>(${esc(i.note)})</small>`:''}</li>`).join('');
  dlg(`${r.thumbnail?`<img class="hero" src="${esc(r.thumbnail)}">`:''}<h3>${esc(r.title)}</h3><small>${sv} Portionen${src}</small>
- <h4>Zutaten</h4><ul>${ing}</ul><h4>Zubereitung</h4><ol>${r.steps.map(x=>`<li>${esc(x)}</li>`).join('')}</ol>${s?'':`<button onclick="listRec(${r.id})">🛒 Auf die Einkaufsliste</button> `}<button class="g" onclick="dlg()">Schließen</button>`)}
+ <h4>Zutaten</h4><ul>${ing}</ul><h4>Zubereitung</h4><ol>${r.steps.map(x=>`<li>${esc(x)}</li>`).join('')}</ol>${s?'':`<button onclick="listRec(${r.id})">🛒 Auf die Einkaufsliste</button> `}<button class="g" onclick="editRec(${r.id})">Bearbeiten</button> <button class="g" onclick="dlg()">Schließen</button>`)}
 // From the collections: put a recipe on the list without planning it
 async function listRec(id){await api('shopping/recipes','POST',{recipe_id:id});dlg('<p>Das Rezept ist jetzt auf der Einkaufsliste.</p><button onclick="dlg()">OK</button>')}
+// --- Recipe editor: manual entry and editing of imported recipes ---
+let META=null;const meta=async()=>META||=await api('meta');
+const num=a=>a==null?'':String(a).replace('.',',');
+// "1,5" / "1.5" / "1/2" -> number; '' -> null; anything else -> NaN
+const parseAmt=v=>{v=v.trim().replace(',','.');if(!v)return null;const f=v.match(/^(\d+)\s*\/\s*(\d+)$/);return f?f[1]/f[2]:Number(v)};
+function ingRow(i={}){const m=META,o=(xs,cur)=>xs.map(x=>`<option ${x==cur?'selected':''}>${esc(x)}</option>`).join('');
+ $('#ei').insertAdjacentHTML('beforeend',`<div class="ing"><input class="ia" inputmode="decimal" placeholder="Menge" value="${esc(num(i.amount))}">
+ <select class="iu"><option value="">–</option>${o(m.units,i.unit)}</select><input class="in" placeholder="Zutat" value="${esc(i.name)}">
+ <button class="g" onclick="this.closest('.ing').remove()">✕</button><select class="ic">${o(m.categories,i.category||'Sonstiges')}</select>
+ <input class="io" placeholder="Hinweis (optional)" value="${esc(i.note)}"></div>`)}
+async function editRec(id){const[m,rs,r]=await Promise.all([meta(),api('recipes'),id?api('recipes/'+id):null]);
+ const cs=[...new Set(rs.map(x=>x.collection))],v=r||{servings:2,collection:coll=='Alle'?'Unsortiert':coll,ingredients:[],steps:[]};
+ dlg(`<h3>${id?'Rezept bearbeiten':'Neues Rezept'}</h3><label>Titel<input id="et" value="${esc(v.title)}"></label>
+ <div class="two"><label>Portionen<input id="es" type="number" min="1" max="100" value="${v.servings}"></label>
+ <label>Sammlung<input id="ec" list="colls" value="${esc(v.collection)}"></label></div><datalist id="colls">${cs.map(c=>`<option value="${esc(c)}">`).join('')}</datalist>
+ <label>Quelle (Link, optional)<input id="eu" type="url" value="${esc(v.source_url)}"></label>
+ <h4>Zutaten</h4><div id="ei"></div><button class="g" onclick="ingRow()">+ Zutat</button>
+ <h4>Zubereitung</h4><textarea id="ez" rows="6" placeholder="Ein Schritt pro Zeile">${esc(v.steps.join('\n'))}</textarea>
+ <p id="em" class="err"></p><button onclick="saveRec(${id||0})">Speichern</button> <button class="g" onclick="dlg()">Abbrechen</button>`);
+ (v.ingredients.length?v.ingredients:[{}]).forEach(ingRow)}
+async function saveRec(id){const err=t=>{$('#em').textContent=t};const ings=[];
+ for(const row of document.querySelectorAll('#ei .ing')){const g=c=>row.querySelector(c).value.trim(),name=g('.in'),amount=parseAmt(g('.ia'));
+  if(!name&&amount==null)continue;
+  if(!name)return err('Bei einer Zutat fehlt der Name.');
+  if(Number.isNaN(amount)||amount<0)return err(`Menge bei „${name}“ ist keine Zahl.`);
+  ings.push({name,amount,unit:g('.iu')||null,category:g('.ic'),note:g('.io')||null})}
+ const body={title:$('#et').value.trim(),servings:+$('#es').value,collection:$('#ec').value.trim(),source_url:$('#eu').value.trim()||null,
+  ingredients:ings,steps:$('#ez').value.split('\n').map(x=>x.trim()).filter(Boolean)};
+ if(!body.title)return err('Bitte einen Titel eingeben.');
+ if(!(body.servings>=1))return err('Portionen müssen mindestens 1 sein.');
+ try{const r=await api(id?'recipes/'+id:'recipes',id?'PUT':'POST',body);await render();showRec(r.id)}catch(e){err(e.message)}}
 async function delRec(id){if(confirm('Rezept löschen?')){await api('recipes/'+id,'DELETE');render()}}
-function impDlg(){dlg(`<h3>Rezept hinzufügen</h3><input id="u" placeholder="Link (Instagram oder Rezeptseite)"><textarea id="c" rows="4" placeholder="Optional: Beschreibungstext einfügen, falls der Link nicht klappt"></textarea><input id="k" placeholder="Sammlung" value="${coll=='Alle'?'Unsortiert':esc(coll)}"><p id="m"></p><button id="ib" onclick="imp()">Importieren</button> <button class="g" onclick="dlg()">Abbrechen</button>`)}
+function impDlg(){dlg(`<h3>Rezept hinzufügen</h3><input id="u" placeholder="Link (Instagram oder Rezeptseite)"><textarea id="c" rows="4" placeholder="Optional: Beschreibungstext einfügen, falls der Link nicht klappt"></textarea><input id="k" placeholder="Sammlung" value="${coll=='Alle'?'Unsortiert':esc(coll)}"><p id="m"></p><button id="ib" onclick="imp()">Importieren</button> <button class="g" onclick="editRec()">Manuell eingeben</button> <button class="g" onclick="dlg()">Abbrechen</button>`)}
 async function imp(){const m=$('#m');m.textContent='Importiere … (kann bis zu einer Minute dauern)';$('#ib').disabled=true;
  try{await api('recipes/import','POST',{url:$('#u').value.trim()||null,caption:$('#c').value.trim()||null,collection:$('#k').value.trim()||'Unsortiert'});dlg();render()}
  catch(e){m.textContent='Fehlgeschlagen: '+e.message;$('#ib').disabled=false}}

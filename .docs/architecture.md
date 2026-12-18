@@ -40,12 +40,15 @@ Every request opens its own connection; multi-statement operations run in one tr
 
 ## API
 
-All under the ingress root; JSON in/out; error `detail` strings are German (shown in the UI).
+All under the ingress root; JSON in/out; error `detail` strings are German (shown in the UI). Request validation errors are rewritten to German by a global handler (`FIELD_LABELS` in `main.py`).
 
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `api/recipes` | All recipes incl. ingredients/steps, newest first |
+| GET | `api/meta` | `{units, categories}` for the recipe editor |
 | GET | `api/recipes/{id}` | One recipe |
+| POST | `api/recipes` | Create a recipe manually (`title, servings, collection, source_url, ingredients, steps`) |
+| PUT | `api/recipes/{id}` | Replace a recipe's fields (thumbnail kept); rebuilds the shopping list |
 | POST | `api/recipes/import` | `{url?, caption?, collection}`: run importer, store recipe, download thumbnail |
 | DELETE | `api/recipes/{id}` | Delete recipe, its plan entries and thumbnail |
 | GET | `api/plan?start=YYYY-MM-DD&days=7` | Plan entries in range, joined with title/thumbnail; `list_id` set if on the shopping list |
@@ -68,7 +71,7 @@ Driven by `shopping_recipes` ([0007](decisions/0007-per-recipe-shopping-list.md)
 
 ## Frontend
 
-Single file `app/static/index.html`, no build step. Three tabs: Planer (🛒 per meal toggles it on the list, "Woche auf die Einkaufsliste"), Sammlungen (recipe dialog can put a recipe on the list), Einkaufsliste (collapsible "Für N Rezepte", "Liste leeren"). Full re-render via `innerHTML` after each action; all dynamic text goes through `esc()`. The shopping tab polls `api/shopping` every 5 s and re-renders only on change, and not while typing or while a dialog is open (multiple phones shopping at once).
+Single file `app/static/index.html`, no build step. Three tabs: Planer (🛒 per meal toggles it on the list, "Woche auf die Einkaufsliste"), Sammlungen (recipe dialog can put a recipe on the list or open the editor; import dialog offers manual entry), Einkaufsliste (collapsible "Für N Rezepte", "Liste leeren"). Full re-render via `innerHTML` after each action; all dynamic text goes through `esc()`. The shopping tab polls `api/shopping` every 5 s and re-renders only on change, and not while typing or while a dialog is open (multiple phones shopping at once).
 
 ## Import pipeline
 
