@@ -2,7 +2,7 @@
 import { api } from '../api.js';
 import { $, closeDialog, on, openDialog, render, state } from '../core.js';
 import { addDays, fmt, html, iso, monday, num, parseAmount } from '../format.js';
-import { DEFAULT_COLLECTION, currentCollection, loadedCollections } from './collections.js';
+import { NEW_COLLECTION_MISSING, collectionPicker, currentCollection, pickedCollection } from './collections.js';
 
 // --- Detail -------------------------------------------------------------------------------
 // Opened from the planner (data-servings set), amounts are scaled to the planned servings.
@@ -96,9 +96,8 @@ async function editRecipe(id) {
     <label>Titel<input id="et" value="${v.title}"></label>
     <div class="two">
       <label>Portionen<input id="es" type="number" min="1" max="100" value="${v.servings}"></label>
-      <label>Sammlung<input id="ec" list="colls" value="${v.collection}"></label>
+      <label>Sammlung${collectionPicker('ec', collections.map((c) => c.name), v.collection)}</label>
     </div>
-    <datalist id="colls">${collections.map((c) => html`<option value="${c.name}">`)}</datalist>
     <label>Quelle (Link, optional)<input id="eu" type="url" value="${v.source_url}"></label>
     <h4>Zutaten</h4><div id="ei"></div><button class="g" data-act="addIngredient">+ Zutat</button>
     <h4>Zubereitung</h4><textarea id="ez" rows="6" placeholder="Ein Schritt pro Zeile">${v.steps.join('\n')}</textarea>
@@ -123,12 +122,13 @@ function readEditor() {
   const body = {
     title: $('#et').value.trim(),
     servings: +$('#es').value,
-    collection: $('#ec').value.trim(),
+    collection: pickedCollection('ec'),
     source_url: $('#eu').value.trim() || null,
     ingredients,
     steps: $('#ez').value.split('\n').map((s) => s.trim()).filter(Boolean),
   };
   if (!body.title) return { error: 'Bitte einen Titel eingeben.' };
+  if (!body.collection) return { error: NEW_COLLECTION_MISSING };
   if (!(body.servings >= 1)) return { error: 'Portionen müssen mindestens 1 sein.' };
   return { body };
 }
@@ -151,26 +151,33 @@ on('saveRecipe', async (el) => {
 // Fetching a post (yt-dlp alone may take 90 s) plus the model's answer can take minutes.
 const IMPORT_TIMEOUT_MS = 5 * 60 * 1000;
 
-on('importDialog', () => openDialog(html`
-  <h3>Rezept hinzufügen</h3>
-  <input id="u" placeholder="Link (Instagram oder Rezeptseite)">
-  <textarea id="c" rows="4" placeholder="Optional: Beschreibungstext einfügen, falls der Link nicht klappt"></textarea>
-  <input id="k" placeholder="Sammlung" list="kcolls" value="${currentCollection()}">
-  <datalist id="kcolls">${loadedCollections().map((c) => html`<option value="${c.name}">`)}</datalist>
-  <p id="m"></p>
-  <button id="ib" data-act="importRecipe">Importieren</button>
-  <button class="g" data-act="editRecipe">Manuell eingeben</button>
-  <button class="g" data-act="closeDialog">Abbrechen</button>`));
+on('importDialog', async () => {
+  const collections = await api('collections');
+  openDialog(html`
+    <h3>Rezept hinzufügen</h3>
+    <input id="u" placeholder="Link (Instagram oder Rezeptseite)">
+    <textarea id="c" rows="4" placeholder="Optional: Beschreibungstext einfügen, falls der Link nicht klappt"></textarea>
+    <label>Sammlung${collectionPicker('k', collections.map((c) => c.name), currentCollection())}</label>
+    <p id="m"></p>
+    <button id="ib" data-act="importRecipe">Importieren</button>
+    <button class="g" data-act="editRecipe">Manuell eingeben</button>
+    <button class="g" data-act="closeDialog">Abbrechen</button>`);
+});
 
 on('importRecipe', async () => {
   const message = $('#m');
+  const collection = pickedCollection('k');
+  if (!collection) {
+    message.textContent = NEW_COLLECTION_MISSING;
+    return;
+  }
   message.textContent = 'Importiere … (kann ein bis zwei Minuten dauern)';
   $('#ib').disabled = true;
   try {
     await api('recipes/import', 'POST', {
       url: $('#u').value.trim() || null,
       caption: $('#c').value.trim() || null,
-      collection: $('#k').value.trim() || DEFAULT_COLLECTION,
+      collection,
     }, { timeout: IMPORT_TIMEOUT_MS });
     closeDialog();
     await render();

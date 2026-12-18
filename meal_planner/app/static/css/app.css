@@ -57,6 +57,7 @@ dialog h4 { margin: 16px 0 4px; }
 dialog li { margin: 4px 0; }
 dialog a { color: var(--g); }
 dialog label { display: block; font-size: 14px; color: var(--mut); }
+dialog label :is(input, select, textarea) { font-size: 16px; color: var(--fg); } /* below 16px iOS zooms in on focus */
 .hero { width: 100%; max-height: 220px; object-fit: cover; border-radius: 12px; }
 .two { display: flex; gap: 8px; }
 .two label { flex: 1; }
