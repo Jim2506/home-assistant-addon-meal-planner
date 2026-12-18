@@ -163,6 +163,13 @@ class CheckIn(BaseModel):
     checked: bool
 
 
+class CheckByKeyIn(BaseModel):
+    """Check-off addressed by (name, unit): item ids change on every rebuild_list()."""
+    name: RequiredText
+    unit: str | None = None
+    checked: bool
+
+
 app = FastAPI()
 
 # German labels for validation errors; FastAPI's default messages are English.
@@ -448,6 +455,18 @@ def clear_list():
         run(c, "DELETE FROM shopping_recipes")
         run(c, "DELETE FROM shopping")
     return {"ok": True}
+
+
+@app.post("/api/shopping/check")
+def check_by_key(b: CheckByKeyIn):
+    """Used by the frontend's offline queue (decision 0010). Case-insensitive name match,
+    exact unit match; updating nothing is not an error (item may be gone meanwhile)."""
+    key = b.name.casefold()
+    with tx() as c:
+        rows = run(c, "SELECT id,name FROM shopping WHERE unit IS ?", b.unit or None)
+        ids = [r["id"] for r in rows if r["name"].strip().casefold() == key]
+        c.executemany("UPDATE shopping SET checked=? WHERE id=?", [(int(b.checked), i) for i in ids])
+    return {"updated": len(ids)}
 
 
 @app.patch("/api/shopping/{iid}")

@@ -12,6 +12,7 @@
   - [0007: Per-recipe shopping list](decisions/0007-per-recipe-shopping-list.md)
   - [0008: Import from recipe web pages](decisions/0008-web-page-import.md)
   - [0009: Manual recipe entry and editing](decisions/0009-recipe-editor.md)
+  - [0010: Shopping list that survives dead spots](decisions/0010-offline-shopping-list.md)
 
 ## Origin
 

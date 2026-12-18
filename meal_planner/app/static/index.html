@@ -28,13 +28,18 @@ dialog h4{margin:16px 0 4px}dialog li{margin:4px 0}dialog a{color:var(--g)}
 .ing{display:grid;grid-template-columns:76px 88px 1fr auto;gap:4px 6px;padding:8px 0;border-bottom:1px solid var(--ln)}
 .ing input,.ing select{margin:0}.ing .ic{grid-column:1/3}.ing .io{grid-column:3/5}.two{display:flex;gap:8px}.two label{flex:1}
 dialog label{display:block;font-size:14px;color:var(--mut)}.err{color:#c62828}
+.off{margin:8px 16px;padding:10px 12px;border-radius:12px;background:#fff3e0;color:#8a4b00}
 details{margin:8px 16px;background:var(--card);border:1px solid var(--ln);border-radius:14px}summary{padding:12px 16px;font-weight:700;color:var(--g);cursor:pointer}
 </style></head><body><div id="app"></div>
 <nav><button data-t="plan" onclick="tab='plan';render()">Planer</button><button data-t="rec" onclick="tab='rec';render()">Sammlungen</button><button data-t="shop" onclick="tab='shop';render()">Einkaufsliste</button></nav>
 <dialog id="dlg"></dialog>
 <script>
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const api=async(p,m='GET',b)=>{const r=await fetch('api/'+p,{method:m,headers:{'Content-Type':'application/json'},body:b&&JSON.stringify(b)});if(!r.ok){const d=(await r.json().catch(()=>({}))).detail;throw new Error(Array.isArray(d)?d.map(x=>x.msg).join('; '):d||r.status)}return r.json()};
+// Connection problems (no network, timeout, HA proxy errors, expired ingress session) throw with e.offline=true.
+const OFFLINE_STATUS=[401,502,503,504],netErr=()=>Object.assign(new Error('Keine Verbindung zu Home Assistant'),{offline:true});
+const api=async(p,m='GET',b)=>{let r;try{r=await fetch('api/'+p,{method:m,headers:{'Content-Type':'application/json'},body:b&&JSON.stringify(b),signal:AbortSignal.timeout(8000)})}catch{throw netErr()}
+ if(OFFLINE_STATUS.includes(r.status))throw netErr();
+ if(!r.ok){const d=(await r.json().catch(()=>({}))).detail;throw new Error(Array.isArray(d)?d.map(x=>x.msg).join('; '):d||r.status)}return r.json()};
 const iso=d=>d.toLocaleDateString('sv-SE'),img=t=>t?`<img src="${esc(t)}" loading="lazy">`:'<div class="ph"></div>';
 const fmt=(a,u)=>{if(a==null)return'n.B.';if((u=='g'||u=='ml')&&a>=1000){a/=1000;u=u=='g'?'kg':'l'}return(Math.round(a*10)/10).toString().replace('.',',')+(u?' '+u:'')};
 const monday=d=>{d=new Date(d);d.setHours(12);d.setDate(d.getDate()-(d.getDay()+6)%7);return d};
@@ -42,7 +47,8 @@ let tab='plan',coll='Alle',wk=monday(new Date()),shopSig='',recOpen=false;
 window.onunhandledrejection=e=>alert(e.reason.message);
 function dlg(h){const d=$('#dlg');if(h===undefined)return d.close();d.innerHTML=h;d.showModal()}
 async function render(){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t==tab));
- $('#app').innerHTML=await({plan:viewPlan,rec:viewRec,shop:viewShop}[tab])()}
+ try{$('#app').innerHTML=await({plan:viewPlan,rec:viewRec,shop:viewShop}[tab])()}
+ catch(e){if(!e.offline)throw e;$('#app').innerHTML='<h2>Keine Verbindung</h2><p class="row mut">Home Assistant ist gerade nicht erreichbar. Die Einkaufsliste funktioniert offline weiter.</p>'}}
 async function viewPlan(){const pl=await api('plan?start='+iso(wk)),e=new Date(wk);e.setDate(e.getDate()+6);
  const f=d=>d.toLocaleDateString('de-DE',{day:'numeric',month:'numeric'});
  let h=`<h2>Planer</h2><div class="wk"><button class="g" onclick="go(-7)">‹</button><b>${f(wk)} – ${f(e)}</b><button class="g" onclick="go(7)">›</button></div>`;
@@ -111,26 +117,62 @@ async function imp(){const m=$('#m');m.textContent='Importiere … (kann bis zu 
  try{await api('recipes/import','POST',{url:$('#u').value.trim()||null,caption:$('#c').value.trim()||null,collection:$('#k').value.trim()||'Unsortiert'});dlg();render()}
  catch(e){m.textContent='Fehlgeschlagen: '+e.message;$('#ib').disabled=false}}
 const dayShort=d=>new Date(d+'T12:00').toLocaleDateString('de-DE',{weekday:'short',day:'numeric',month:'numeric'});
-async function viewShop(){const d=await api('shopping'),it=d.items,rs=d.recipes;shopSig=JSON.stringify(d);
+// --- Shopping list with offline support (decision 0010) ---
+// The last server state is cached in localStorage. Check-offs, added items and "clear checked"
+// go into a persistent queue that is shown immediately and replayed in order once HA is reachable.
+// Check-offs are addressed by (name, unit) because item ids change on every list rebuild.
+const LS='meal_planner.';
+const store={get:(k,d)=>{try{return JSON.parse(localStorage.getItem(LS+k))??d}catch{return d}},set:(k,v)=>localStorage.setItem(LS+k,JSON.stringify(v))};
+const queue=()=>store.get('queue',[]);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let online=true,flushing=null,sent=0;
+const sameItem=(i,op)=>i.name.trim().toLowerCase()==op.name.trim().toLowerCase()&&(i.unit||null)==(op.unit||null);
+function shopState(){const d=structuredClone(store.get('shop',{recipes:[],items:[]}));
+ for(const op of queue()){
+  if(op.k=='check')d.items.forEach(i=>{if(sameItem(i,op))i.checked=op.checked?1:0});
+  else if(op.k=='add')d.items.push({id:null,name:op.name,amount:null,unit:null,category:'Sonstiges',checked:0,manual:1,pending:1});
+  else if(op.k=='clear')d.items=d.items.filter(i=>!i.checked)}
+ return{d,sig:JSON.stringify([d,online,queue().length])}}
+const sendOp=op=>op.k=='check'?api('shopping/check','POST',{name:op.name,unit:op.unit,checked:op.checked})
+ :op.k=='add'?api('shopping','POST',{name:op.name}):api('shopping/checked','DELETE');
+// Replay the queue in order; stop at the first connection problem, drop ops the server rejects.
+function flush(){return flushing||=(async()=>{
+ while(queue().length){const op=queue()[0];
+  try{await sendOp(op);online=true;sent++}catch(e){if(e.offline){online=false;return}console.warn('Änderung verworfen',op,e)}
+  store.set('queue',queue().slice(1))}})().finally(()=>{flushing=null})}
+// Server state into the cache. A response that raced with a sent op is stale: fetch again.
+async function fetchShop(){const g=sent;try{const d=await api('shopping');if(g!==sent)return fetchShop();store.set('shop',d);online=true}
+ catch(e){if(!e.offline)throw e;online=false}}
+async function syncShop(){await flush();await fetchShop();if(!busy()&&shopState().sig!==shopSig)$('#app').innerHTML=buildShop()}
+const enqueue=op=>{store.set('queue',[...queue(),op]);if(tab=='shop')$('#app').innerHTML=buildShop();syncShop()};
+// Tab switch: wait briefly for fresh data, otherwise show the cache and let the sync update it.
+async function viewShop(){const s=syncShop();await Promise.race([s,sleep(store.get('shop')?1500:8000)]);return buildShop()}
+function buildShop(){const{d,sig}=shopState(),it=d.items,rs=d.recipes,n=queue().length;shopSig=sig;
  let h=`<div class="hd"><h2>Einkaufsliste</h2>${rs.length||it.length?'<button class="g" onclick="clrAll()">Liste leeren</button>':''}</div>`;
+ if(!online)h+=`<p class="off">Offline – ${n?`${n} ${n==1?'Änderung wird':'Änderungen werden'} übertragen, sobald wieder Verbindung besteht.`:'die Liste zeigt den letzten Stand.'}</p>`;
  if(rs.length)h+=`<details ${recOpen?'open':''} ontoggle="recOpen=this.open"><summary>Für ${rs.length} ${rs.length==1?'Rezept':'Rezepte'}</summary>`+
   rs.map(r=>`<div class="row"><span>${esc(r.title)} <small class="mut">· ${r.servings} Port.${r.day?' · '+dayShort(r.day):''}</small></span><button class="g" onclick="unlist(${r.id})">✕</button></div>`).join('')+'</details>';
  if(!it.length)h+='<p class="row mut">Die Liste ist leer. Im Planer mit 🛒 Rezepte hinzufügen.</p>';
- const row=i=>`<label class="row ${i.checked?'done':''}"><span>${esc(i.name)}</span><span class="q">${i.manual&&i.amount==null?'':fmt(i.amount,i.unit)}</span><input type="checkbox" ${i.checked?'checked':''} onchange="chk(${i.id},this.checked)"></label>`;
+ const row=i=>`<label class="row ${i.checked?'done':''}"><span>${esc(i.name)}${i.pending?' <small class="mut" title="noch nicht übertragen">⏳</small>':''}</span><span class="q">${i.manual&&i.amount==null?'':fmt(i.amount,i.unit)}</span><input type="checkbox" data-n="${esc(i.name)}" data-u="${esc(i.unit??'')}" ${i.checked?'checked':''} onchange="chk(this)"></label>`;
  const open=it.filter(i=>!i.checked);
  for(const c of new Set(open.map(i=>i.category)))h+=`<h4>${esc(c)}</h4>`+open.filter(i=>i.category==c).map(row).join('');
  const dn=it.filter(i=>i.checked);
  if(dn.length)h+=`<h4>Erledigt <button class="g" onclick="clr()">🗑</button></h4>`+dn.map(row).join('');
  return h+`<div class="row"><input id="n" placeholder="Artikel hinzufügen …" onkeydown="if(event.key=='Enter')addItem()"><button onclick="addItem()">+</button></div>`}
-async function chk(id,v){await api('shopping/'+id,'PATCH',{checked:v});render()}
-async function addItem(){const n=$('#n').value.trim();if(n){await api('shopping','POST',{name:n});render()}}
-async function clr(){await api('shopping/checked','DELETE');render()}
-async function clrAll(){if(confirm('Ganze Einkaufsliste leeren?')){await api('shopping','DELETE');render()}}
-async function unlist(id){await api('shopping/recipes/'+id,'DELETE');render()}
-// Keep the shopping list live when several phones check items at once.
+const chk=el=>enqueue({k:'check',name:el.dataset.n,unit:el.dataset.u||null,checked:el.checked});
+function addItem(){const n=$('#n').value.trim();if(n)enqueue({k:'add',name:n})}
+const clr=()=>enqueue({k:'clear'});
+// Removing recipes or emptying the list needs the server (the list is rebuilt there).
+async function needsServer(fn){try{await flush();await fn();await fetchShop();render()}
+ catch(e){if(!e.offline)throw e;online=false;alert('Dafür ist eine Verbindung zu Home Assistant nötig.')}}
+async function clrAll(){if(confirm('Ganze Einkaufsliste leeren?'))await needsServer(()=>api('shopping','DELETE'))}
+const unlist=id=>needsServer(()=>api('shopping/recipes/'+id,'DELETE'));
+// Keep the list live (several phones) and flush the queue: poll every 5 s on the shopping tab.
 // Skip redraws while typing or while a dialog is open.
 const busy=()=>tab!='shop'||document.hidden||$('#dlg').open||document.activeElement?.id=='n';
-setInterval(async()=>{if(busy())return;try{if(JSON.stringify(await api('shopping'))!=shopSig)render()}catch(e){}},5000);
-document.addEventListener('visibilitychange',()=>{if(!busy())render()});
+setInterval(()=>{if(!busy())syncShop().catch(()=>{})},5000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncShop().catch(()=>{})});
+window.addEventListener('online',()=>syncShop().catch(()=>{}));
+if(queue().length)flush();  // changes left over from an earlier session
 render();
 </script></body></html>

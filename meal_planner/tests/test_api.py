@@ -291,3 +291,31 @@ def test_recipe_validation_errors_are_german(client, change, label):
     r = client.post("/api/recipes", json={**MANUAL, **change})
     assert r.status_code == 422
     assert r.json()["detail"] == f"Ungültige Eingabe: {label}"
+
+
+# --- Check-off by (name, unit): used by the offline queue ---------------------------
+
+def test_check_by_key_is_case_insensitive_and_unit_exact(client, make_recipe):
+    rid = make_recipe("A", 2, [("Äpfel", 3, "Stk.", "Obst & Gemüse"), ("Salz", 1, "TL", "Sonstiges"), ("Salz", None, None, "Sonstiges")])
+    client.post("/api/shopping/recipes", json={"plan_id": plan(client, rid)})
+    assert client.post("/api/shopping/check", json={"name": "äpfel ", "unit": "Stk.", "checked": True}).json() == {"updated": 1}
+    assert client.post("/api/shopping/check", json={"name": "Salz", "unit": None, "checked": True}).json() == {"updated": 1}
+    rows = {(i["name"], i["unit"]): i["checked"] for i in client.get("/api/shopping").json()["items"]}
+    assert rows == {("Äpfel", "Stk."): 1, ("Salz", "TL"): 0, ("Salz", None): 1}
+
+
+def test_check_by_key_for_manual_item_and_missing_item(client):
+    client.post("/api/shopping", json={"name": "Kaffee"})
+    assert client.post("/api/shopping/check", json={"name": "Kaffee", "checked": True}).json() == {"updated": 1}
+    assert client.post("/api/shopping/check", json={"name": "Gibt es nicht", "checked": True}).json() == {"updated": 0}
+    assert items(client) == {"Kaffee": (None, None, 1)}
+
+
+def test_check_by_key_survives_a_rebuild(client, make_recipe):
+    """The offline scenario: rebuild_list() reassigns ids (SQLite may even reuse an id for a
+    different item), so a queued check must be addressed by (name, unit)."""
+    a = make_recipe("A", 2, [ONION])
+    client.post("/api/shopping/recipes", json={"plan_id": plan(client, a)})
+    client.post("/api/shopping/recipes", json={"recipe_id": make_recipe("B", 2, [MILK])})  # rebuild
+    client.post("/api/shopping/check", json={"name": "Zwiebel", "unit": "Stk.", "checked": True})
+    assert items(client)["Zwiebel"] == (1, "Stk.", 1)

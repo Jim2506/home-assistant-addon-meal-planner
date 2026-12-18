@@ -59,7 +59,8 @@ All under the ingress root; JSON in/out; error `detail` strings are German (show
 | POST | `api/shopping/recipes/range` | `{start, end}` (end exclusive): put all plan entries in range on the list → `{added}` |
 | DELETE | `api/shopping/recipes/{id}` | Take a recipe off the list |
 | POST | `api/shopping` | `{name}`: manual item, category "Sonstiges" |
-| PATCH | `api/shopping/{id}` | `{checked}` |
+| POST | `api/shopping/check` | `{name, unit, checked}`: check by key, survives rebuilds; used by the frontend → `{updated}` |
+| PATCH | `api/shopping/{id}` | `{checked}` by id (not used by the frontend anymore) |
 | DELETE | `api/shopping/checked` | Delete checked manual items, hide checked derived items |
 | DELETE | `api/shopping` | Empty the whole list |
 
@@ -71,7 +72,7 @@ Driven by `shopping_recipes` ([0007](decisions/0007-per-recipe-shopping-list.md)
 
 ## Frontend
 
-Single file `app/static/index.html`, no build step. Three tabs: Planer (🛒 per meal toggles it on the list, "Woche auf die Einkaufsliste"), Sammlungen (recipe dialog can put a recipe on the list or open the editor; import dialog offers manual entry), Einkaufsliste (collapsible "Für N Rezepte", "Liste leeren"). Full re-render via `innerHTML` after each action; all dynamic text goes through `esc()`. The shopping tab polls `api/shopping` every 5 s and re-renders only on change, and not while typing or while a dialog is open (multiple phones shopping at once).
+Single file `app/static/index.html`, no build step. Three tabs: Planer (🛒 per meal toggles it on the list, "Woche auf die Einkaufsliste"), Sammlungen (recipe dialog can put a recipe on the list or open the editor; import dialog offers manual entry), Einkaufsliste (collapsible "Für N Rezepte", "Liste leeren"). Full re-render via `innerHTML` after each action; all dynamic text goes through `esc()`. The shopping tab renders from a `localStorage` cache plus a persistent queue of pending changes (check, add, clear checked), so it works through dead spots ([0010](decisions/0010-offline-shopping-list.md)). It syncs (flush queue, then fetch) every 5 s, on returning to the app and on the `online` event, and re-renders only on change, not while typing or while a dialog is open. All requests time out after 8 s; connection problems raise errors with `offline=true`.
 
 ## Import pipeline
 

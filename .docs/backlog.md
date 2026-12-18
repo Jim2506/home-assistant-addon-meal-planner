@@ -7,7 +7,7 @@ From [decision 0006](decisions/0006-continue-custom-addon.md), in order:
 1. [x] **Shopping list per recipe**: done, see [0007](decisions/0007-per-recipe-shopping-list.md).
 2. [x] **Web page import**: done, see [0008](decisions/0008-web-page-import.md).
 3. [x] **Manual recipe entry and editing**: done, see [0009](decisions/0009-recipe-editor.md).
-4. [ ] **Offline-tolerant shopping list**: local cache, queued check-offs.
+4. [x] **Offline-tolerant shopping list**: done, see [0010](decisions/0010-offline-shopping-list.md).
 5. [ ] **Collections grid** with "create collection"; recipe search.
 6. [ ] **Frontend restructure** into ES modules, no build step (maybe Lit).
 
@@ -37,9 +37,10 @@ Roughly by priority.
 - Ingredient names are merged only on exact (case-insensitive) match: "Zwiebel" and "Zwiebeln" stay separate.
 - Merging an ingredient with and without amount loses the "n.B." hint.
 - Servings of a list entry are copied when added; there is no UI to change them afterwards.
+- Offline: the app can't be opened without a connection to HA (ingress); an item added offline can appear twice if the response was lost; conflicting offline checks are last-write-wins.
 
 ## Engineering
 
-- Tests cover API, shopping rules and importer offline; there is no CI yet. The UI has no automated browser tests (a Playwright check was run by hand for the recipe editor; Playwright can drive the installed Edge via `channel="msedge"`).
+- Tests cover API, shopping rules and importer offline; there is no CI yet. The UI has no automated browser tests (Playwright checks were run by hand for the recipe editor and the offline list; Playwright can drive the installed Edge via `channel="msedge"`, and `context.set_offline()` simulates dead spots).
 - Only additive migrations (`ensure_column()` in `main.py`); no versioned migrations for renames or data changes.
 - `requirements.txt` is unpinned (reproducibility vs. fresh yt-dlp).

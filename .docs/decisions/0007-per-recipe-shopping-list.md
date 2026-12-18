@@ -22,5 +22,5 @@
 
 - Additive operations: navigating weeks and adding never loses items, which was the problem 0003 worked around.
 - Servings are copied into `shopping_recipes` when added. Changing a plan entry's servings later (not possible in the UI yet) would not update the list.
-- `rebuild_list()` rewrites all derived rows, so item ids change on every add/remove. The frontend always re-renders from the server, so this is fine; a future offline queue (roadmap item 4) must key check-offs by `(name, unit)` instead of id, or tolerate stale ids.
+- `rebuild_list()` rewrites all derived rows, so item ids change on every add/remove. The frontend always re-renders from the server, so this is fine; the offline queue therefore keys check-offs by `(name, unit)`, see [0010](0010-offline-shopping-list.md).
 - First schema migration: `ensure_column()` adds `shopping.cleared` to existing databases.

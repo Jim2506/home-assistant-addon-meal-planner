@@ -36,6 +36,12 @@ Für längere Rezepte geht es oft schneller, den Text in das Textfeld beim Impor
 
 Mengen werden auf die Portionen umgerechnet und gleiche Zutaten zusammengefasst. Abgehakte Einträge bleiben abgehakt, außer ein neu hinzugefügtes Rezept braucht mehr davon. **Erledigt leeren** (🗑) räumt abgehakte Einträge weg, **Liste leeren** entfernt alles. Von Hand hinzugefügte Artikel bleiben erhalten, bis sie abgehakt und weggeräumt werden.
 
+## Einkaufen ohne Empfang
+
+Ist die Einkaufsliste einmal geöffnet, funktioniert sie auch in Funklöchern weiter. Abhaken, Artikel hinzufügen und **Erledigt leeren** werden sofort angezeigt und automatisch übertragen, sobald wieder Verbindung besteht. Ein orangefarbener Hinweis zeigt, wie viele Änderungen noch warten; offline hinzugefügte Artikel sind mit ⏳ markiert. Die wartenden Änderungen bleiben auch erhalten, wenn die App zwischendurch geschlossen wird.
+
+Ohne Verbindung nicht möglich: die App neu öffnen (sie läuft über Home Assistant), Rezepte von der Liste nehmen und die ganze Liste leeren.
+
 ## Daten
 
 Rezepte, Plan und Liste liegen im Add-on-Datenordner und sind in Home-Assistant-Backups enthalten.
