@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.0
+
+- Rezeptansicht neu: großes Bild, Portionen, Sammlung und Link zum Original auf einen Blick, Zutaten als Tabelle, nummerierte Schritte; **Einplanen** und **Einkaufsliste** bleiben unten immer sichtbar.
+- Auf dem Handy öffnen sich Dialoge als Blatt von unten über die ganze Breite.
+- Planer: kompaktere Tage mit „Heute“-Markierung, Schalter „Einkaufsliste“ / „Auf der Liste“ an jedem Gericht, Sprung zurück zu dieser Woche.
+- Gericht aus dem Plan nehmen lässt sich rückgängig machen.
+- Rezepte löschen jetzt im Editor statt über ein Symbol auf jeder Karte.
+- Rezepte ohne Bild zeigen den Anfangsbuchstaben auf einer eigenen Farbe.
+- Rückfragen und Hinweise erscheinen in der App statt als Browser-Fenster.
+
 ## 0.8.0
 
 - Neues Aussehen passend zu Home Assistant: Farben und Hell-/Dunkelmodus kommen aus dem in Home Assistant eingestellten Design, ein Wechsel wirkt sofort.

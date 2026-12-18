@@ -1,7 +1,7 @@
 // Collections tab (decision 0011): grid overview, one collection, search across all recipes.
 import { api } from '../api.js';
-import { $, closeDialog, on, openDialog, registerView, render, state } from '../core.js';
-import { html, recipeCount, thumb } from '../format.js';
+import { $, ask, closeDialog, on, openDialog, registerView, render, state, toast } from '../core.js';
+import { html, placeholder, recipeCount, thumb } from '../format.js';
 import { icon } from '../icons.js';
 
 export const DEFAULT_COLLECTION = 'Unsortiert';
@@ -57,13 +57,12 @@ export const ratingStars = (n) => html`<span class="rating" role="img" aria-labe
 
 const recipeCard = (r, showCollection) => html`
   <div class="card" data-act="showRecipe" data-id="${r.id}">
-    ${thumb(r.thumbnail)}<b>${r.title}<small>${r.rating ? html`${ratingStars(r.rating)} · ` : ''}${r.servings} Portionen · ${r.ingredients.length} Zutaten${showCollection ? ' · ' + r.collection : ''}</small></b>
-    <button class="icon-btn" data-act="deleteRecipe" data-id="${r.id}" title="Rezept löschen" aria-label="Rezept löschen">${icon('delete')}</button>
+    ${thumb(r.thumbnail, r.title)}<b>${r.title}<small>${r.rating ? html`${ratingStars(r.rating)} · ` : ''}${r.servings} Portionen · ${r.ingredients.length} Zutaten${showCollection ? ' · ' + r.collection : ''}</small></b>
   </div>`;
 
 const tile = (c) => html`
   <div class="tile" data-act="openCollection" data-name="${c.name}">
-    <div class="collage">${c.thumbs.length ? c.thumbs.map((t) => html`<img src="${t}" loading="lazy">`) : icon('food')}</div>
+    <div class="collage">${c.thumbs.length ? c.thumbs.map((t) => html`<img src="${t}" loading="lazy" alt="">`) : placeholder(c.label || c.name)}</div>
     <b>${c.label || c.name}</b><small>${recipeCount(c.count)}</small>
   </div>`;
 
@@ -139,9 +138,10 @@ on('collectionMenu', (el) => {
 on('deleteCollection', async (el) => {
   const c = byId(el.dataset.id);
   const moved = c.count ? ` ${recipeCount(c.count)} ${c.count === 1 ? 'wird' : 'werden'} nach „${DEFAULT_COLLECTION}“ verschoben.` : '';
-  if (!confirm(`Sammlung „${c.name}“ löschen?${moved}`)) return;
+  if (!(await ask(`Sammlung „${c.name}“ löschen?${moved}`, { ok: 'Löschen', danger: true }))) return;
   await api('collections/' + c.id, 'DELETE');
   state.coll = null;
   closeDialog();
-  return render();
+  await render();
+  toast('Sammlung gelöscht');
 });

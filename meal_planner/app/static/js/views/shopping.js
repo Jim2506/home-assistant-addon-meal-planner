@@ -1,6 +1,6 @@
 // Shopping list tab: renders cache + pending queue, syncs in the background (decision 0010).
 import { api } from '../api.js';
-import { $, on, registerView, render, setApp, state } from '../core.js';
+import { $, ask, on, registerView, render, setApp, state, toast } from '../core.js';
 import { dayShort, fmt, html, recipeCount, sleep } from '../format.js';
 import { icon } from '../icons.js';
 import * as list from '../shopping-store.js';
@@ -106,10 +106,10 @@ async function needsServer(request) {
   } catch (e) {
     if (!e.offline) throw e;
     list.markOffline();
-    alert('Dafür ist eine Verbindung zu Home Assistant nötig.');
+    toast('Dafür ist eine Verbindung zu Home Assistant nötig.');
   }
 }
-on('clearList', () => confirm('Ganze Einkaufsliste leeren?') && needsServer(() => api('shopping', 'DELETE')));
+on('clearList', async () => (await ask('Ganze Einkaufsliste leeren?', { ok: 'Leeren', danger: true })) && needsServer(() => api('shopping', 'DELETE')));
 on('unlistRecipe', (el) => needsServer(() => api('shopping/recipes/' + el.dataset.id, 'DELETE')));
 
 // Keep the list live (several phones) and the queue flushed.

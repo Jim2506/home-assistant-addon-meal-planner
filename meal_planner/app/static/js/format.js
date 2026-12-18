@@ -49,5 +49,11 @@ export const parseAmount = (v) => {
 };
 
 export const recipeCount = (n) => `${n} ${n === 1 ? 'Rezept' : 'Rezepte'}`;
-export const thumb = (t) => (t ? html`<img src="${t}" loading="lazy">` : html`<div class="ph">${icon('food')}</div>`);
+// Recipe picture, or a placeholder in a color derived from the title with its first letter.
+const hue = (s) => [...s].reduce((h, c) => (h * 31 + c.codePointAt(0)) % 360, 7);
+export const placeholder = (title, cls = 'ph') => {
+  const letter = [...(title || '').trim()][0]?.toUpperCase();
+  return html`<div class="${cls}" style="--ph-hue: ${hue(title || '')}" aria-hidden="true">${letter || icon('food')}</div>`;
+};
+export const thumb = (t, title) => (t ? html`<img src="${t}" loading="lazy" alt="">` : placeholder(title));
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
