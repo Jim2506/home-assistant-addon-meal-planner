@@ -5,7 +5,7 @@ export const $ = (s) => document.querySelector(s);
 
 // UI state. coll: null = collections overview, '*' = all recipes, else a collection name.
 export const state = {
-  tab: 'plan',
+  tab: 'rec', // start on the collections
   week: monday(new Date()),
   coll: null,
   search: '',
@@ -19,14 +19,20 @@ export const setApp = (markup) => { $('#app').innerHTML = String(markup); };
 
 const OFFLINE_NOTICE = html`<h2>Keine Verbindung</h2><p class="row mut">Home Assistant ist gerade nicht erreichbar. Die Einkaufsliste funktioniert offline weiter.</p>`;
 
+// Renders can overlap (tab tapped while the previous one still loads); only the latest one is shown.
+let renderSeq = 0;
+
 export async function render() {
+  const seq = ++renderSeq;
   document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b.dataset.tab === state.tab));
+  let markup;
   try {
-    setApp(await views[state.tab]());
+    markup = await views[state.tab]();
   } catch (e) {
     if (!e.offline) throw e;
-    setApp(OFFLINE_NOTICE);
+    markup = OFFLINE_NOTICE;
   }
+  if (seq === renderSeq) setApp(markup);
 }
 
 // --- Dialog ---------------------------------------------------------------------------

@@ -34,10 +34,11 @@ Die Session-ID gilt meist viele Monate. Sie verfällt, wenn du dich in diesem Br
 
 ## Sammlungen
 
-Der Reiter **Sammlungen** zeigt alle Sammlungen als Kacheln mit Vorschaubildern und Anzahl der Rezepte; **Alle Rezepte** zeigt alles auf einmal.
+Die App startet im Reiter **Sammlungen**. Er zeigt alle Sammlungen als Kacheln mit Vorschaubildern und Anzahl der Rezepte; **Alle Rezepte** zeigt alles auf einmal.
 
 - **Neue Sammlung:** Kachel **Sammlung erstellen**. Rezepte landen außerdem automatisch in der Sammlung, die beim Import oder im Rezept eingetragen ist; Groß- und Kleinschreibung spielt dabei keine Rolle.
 - **Umbenennen oder löschen:** Sammlung öffnen → **⋯**. Beim Löschen wandern die Rezepte nach „Unsortiert“; „Unsortiert“ selbst bleibt immer bestehen.
+- **Einplanen:** Rezept öffnen → **📅 Einplanen**, Tag (heute bis in zwei Wochen) und Portionen wählen. **Zum Planer** springt danach in die passende Woche.
 - **Rezept verschieben:** Rezept öffnen → **Bearbeiten** → Sammlung ändern.
 - **Suche:** Das Suchfeld oben durchsucht alle Rezepte nach Titel und Zutaten, z. B. „Linsen“ oder „Hähnchen“.
 

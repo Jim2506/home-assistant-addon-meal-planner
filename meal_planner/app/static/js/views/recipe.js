@@ -1,7 +1,7 @@
 // Recipe dialogs: detail view, editor (decision 0009) and import.
 import { api } from '../api.js';
-import { $, closeDialog, on, openDialog, render } from '../core.js';
-import { fmt, html, num, parseAmount } from '../format.js';
+import { $, closeDialog, on, openDialog, render, state } from '../core.js';
+import { addDays, fmt, html, iso, monday, num, parseAmount } from '../format.js';
 import { DEFAULT_COLLECTION, currentCollection, loadedCollections } from './collections.js';
 
 // --- Detail -------------------------------------------------------------------------------
@@ -18,7 +18,8 @@ async function showRecipe(id, servings) {
     <ul>${r.ingredients.map((i) => html`<li><b>${i.amount == null ? '' : fmt(i.amount * factor, i.unit)}</b> ${i.name}${i.note ? html` <small>(${i.note})</small>` : ''}</li>`)}</ul>
     <h4>Zubereitung</h4>
     <ol>${r.steps.map((s) => html`<li>${s}</li>`)}</ol>
-    ${servings ? '' : html`<button data-act="listRecipe" data-id="${r.id}">🛒 Auf die Einkaufsliste</button> `}
+    ${servings ? '' : html`<button data-act="planRecipe" data-id="${r.id}" data-servings="${r.servings}">📅 Einplanen</button>
+      <button data-act="listRecipe" data-id="${r.id}">🛒 Auf die Einkaufsliste</button> `}
     <button class="g" data-act="editRecipe" data-id="${r.id}">Bearbeiten</button>
     <button class="g" data-act="closeDialog">Schließen</button>`);
 }
@@ -28,6 +29,38 @@ on('showRecipe', (el) => showRecipe(+el.dataset.id, +el.dataset.servings || null
 on('listRecipe', async (el) => {
   await api('shopping/recipes', 'POST', { recipe_id: +el.dataset.id });
   openDialog(html`<p>Das Rezept ist jetzt auf der Einkaufsliste.</p><button data-act="closeDialog">OK</button>`);
+});
+
+// From the collections: plan a recipe on one of the next two weeks' days.
+const PLAN_DAYS = 14;
+const longDay = (d) => d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+
+on('planRecipe', (el) => {
+  const days = Array.from({ length: PLAN_DAYS }, (_, i) => addDays(new Date(), i));
+  const prefix = ['Heute, ', 'Morgen, '];
+  openDialog(html`
+    <h3>Einplanen</h3>
+    <div class="two">
+      <label>Tag<select id="pd">${days.map((d, i) => html`<option value="${iso(d)}">${prefix[i] || ''}${longDay(d)}</option>`)}</select></label>
+      <label>Portionen<input id="ps" type="number" min="1" max="100" value="${el.dataset.servings}"></label>
+    </div>
+    <button data-act="savePlannedRecipe" data-id="${el.dataset.id}">Einplanen</button>
+    <button class="g" data-act="showRecipe" data-id="${el.dataset.id}">Zurück</button>`);
+});
+
+on('savePlannedRecipe', async (el) => {
+  const day = $('#pd').value;
+  await api('plan', 'POST', { day, recipe_id: +el.dataset.id, servings: +$('#ps').value || null });
+  openDialog(html`
+    <p>Eingeplant für ${longDay(new Date(day + 'T12:00'))}.</p>
+    <button data-act="openPlannerAt" data-day="${day}">Zum Planer</button> <button class="g" data-act="closeDialog">OK</button>`);
+});
+
+on('openPlannerAt', (el) => {
+  state.tab = 'plan';
+  state.week = monday(new Date(el.dataset.day + 'T12:00'));
+  closeDialog();
+  return render();
 });
 
 on('deleteRecipe', async (el) => {
@@ -115,6 +148,9 @@ on('saveRecipe', async (el) => {
 });
 
 // --- Import -------------------------------------------------------------------------------
+// Fetching a post (yt-dlp alone may take 90 s) plus the model's answer can take minutes.
+const IMPORT_TIMEOUT_MS = 5 * 60 * 1000;
+
 on('importDialog', () => openDialog(html`
   <h3>Rezept hinzufügen</h3>
   <input id="u" placeholder="Link (Instagram oder Rezeptseite)">
@@ -128,14 +164,14 @@ on('importDialog', () => openDialog(html`
 
 on('importRecipe', async () => {
   const message = $('#m');
-  message.textContent = 'Importiere … (kann bis zu einer Minute dauern)';
+  message.textContent = 'Importiere … (kann ein bis zwei Minuten dauern)';
   $('#ib').disabled = true;
   try {
     await api('recipes/import', 'POST', {
       url: $('#u').value.trim() || null,
       caption: $('#c').value.trim() || null,
       collection: $('#k').value.trim() || DEFAULT_COLLECTION,
-    });
+    }, { timeout: IMPORT_TIMEOUT_MS });
     closeDialog();
     await render();
   } catch (e) {

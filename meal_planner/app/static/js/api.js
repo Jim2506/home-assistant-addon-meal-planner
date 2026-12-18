@@ -3,17 +3,18 @@
 // Connection problems (no network, timeout, HA proxy errors, expired ingress session)
 // throw an Error with offline = true; callers can fall back instead of showing an error.
 const OFFLINE_STATUS = [401, 502, 503, 504];
-const TIMEOUT_MS = 8000;
+const TIMEOUT_MS = 8000; // short, so the shopping list falls back to its offline cache quickly
 const offlineError = () => Object.assign(new Error('Keine Verbindung zu Home Assistant'), { offline: true });
 
-export async function api(path, method = 'GET', body) {
+// timeout: override for slow calls (recipe import fetches the post and asks the model).
+export async function api(path, method = 'GET', body, { timeout = TIMEOUT_MS } = {}) {
   let r;
   try {
     r = await fetch('api/' + path, {
       method,
       headers: { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeout),
     });
   } catch {
     throw offlineError();
