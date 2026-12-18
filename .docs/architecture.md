@@ -24,6 +24,7 @@ One container, one process. The add-on is reachable only through HA ingress (no 
 | Persistence | `/data` | Included in HA backups. Falls back to `.` when `/data` is missing (local dev). |
 | Instagram login | `instagram_sessionid` option, `map: [share:ro]` | Optional session ID, written to `/data/instagram_session.txt` per import; alternatively an `instagram_cookies` path, typically under `/share` ([0013](decisions/0013-instagram-login.md)). |
 | Share import | `homeassistant_api: true`, `app/share.py` | Subscribes to `mobile_app.share` via `ws://supervisor/core/websocket` (only when `SUPERVISOR_TOKEN` is set), imports shared links, reports via `persistent_notification` ([0018](decisions/0018-share-import.md)). |
+| yt-dlp updates | `update_ytdlp` option, `app/updater.py` | Inside HA: `pip install --upgrade yt-dlp` 30 s after start and daily, logged to the add-on log ([0021](decisions/0021-ytdlp-self-update.md)). |
 | Option labels | `translations/de.yaml` | German. |
 
 ## Data model (SQLite)

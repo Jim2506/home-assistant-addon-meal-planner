@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.0
+
+- Instagram imports keep working when Instagram changes: the add-on updates its Instagram download tool (yt-dlp) at start and once a day. New option `update_ytdlp` (on by default) to switch this off.
+
 ## 0.9.0
 
 - Redesigned recipe view: large picture; servings, collection and link to the original at a glance; ingredients as a table; numbered steps. **Einplanen** and **Einkaufsliste** stay visible at the bottom.

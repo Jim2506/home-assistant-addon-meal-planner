@@ -27,7 +27,7 @@ if OPTS.get("anthropic_api_key"):
     os.environ["ANTHROPIC_API_KEY"] = OPTS["anthropic_api_key"]
 if OPTS.get("model"):
     os.environ["ANTHROPIC_MODEL"] = OPTS["model"]
-from app import importer, share  # noqa: E402
+from app import importer, share, updater  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
@@ -220,14 +220,17 @@ class CheckByKeyIn(BaseModel):
 
 @asynccontextmanager
 async def lifespan(_app):
-    """Inside HA (Supervisor token present): import links shared to HA from the Companion app."""
-    listener = None
+    """Inside HA (Supervisor token present): import links shared to HA from the Companion app,
+    and keep yt-dlp current (unless switched off in the options)."""
+    tasks = []
     if token := os.environ.get("SUPERVISOR_TOKEN"):
         from websockets.asyncio.client import connect
-        listener = asyncio.create_task(share.ShareListener(token, import_and_store, connect).run())
+        tasks.append(asyncio.create_task(share.ShareListener(token, import_and_store, connect).run()))
+        if OPTS.get("update_ytdlp", True):
+            tasks.append(asyncio.create_task(updater.keep_ytdlp_current()))
     yield
-    if listener:
-        listener.cancel()
+    for t in tasks:
+        t.cancel()
 
 
 app = FastAPI(lifespan=lifespan)

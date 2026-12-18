@@ -10,6 +10,7 @@ Rezepte aus Instagram importieren, im Wochenplaner einplanen und daraus eine Ein
 | `model` | Claude-Modell für das Auslesen. Standard: `claude-sonnet-5-5`. |
 | `instagram_sessionid` | Optional. Instagram-Login für den Import, siehe [Instagram-Login](#instagram-login). |
 | `instagram_cookies` | Optional. Alternative zur Session-ID: Pfad zu einer `cookies.txt` (Netscape-Format) eines Browsers, in dem Instagram eingeloggt ist, z. B. `/share/instagram_cookies.txt`. Ist eine Session-ID eingetragen, hat sie Vorrang. |
+| `update_ytdlp` | Hält das Werkzeug für den Instagram-Abruf (yt-dlp) aktuell: beim Start und einmal am Tag. Instagram ändert sich oft, ohne Aktualisierung schlagen Importe sonst bis zur nächsten Add-on-Version fehl. Standard: an. Das Ergebnis steht im Protokoll des Add-ons. |
 
 ## Rezept importieren
 
