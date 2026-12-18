@@ -112,10 +112,10 @@ def test_manual_recipe_create_edit_and_validation(open_page):
     pg.click("dialog >> text=Speichern")
 
     expect(pg.locator("dialog h3")).to_have_text("Testsuppe")
-    expect(pg.locator("dialog ul li")).to_have_text(["1,5 kg Kartoffeln", "Salz (nach Geschmack)"])
+    expect(pg.locator("dialog ul li")).to_have_text(["1,5 kg Kartoffeln", "Salz nach Geschmack"])
     expect(pg.locator("dialog ol li")).to_have_text(["Schälen", "Kochen"])
 
-    pg.click("dialog >> text=Bearbeiten")
+    pg.click("dialog [aria-label=Bearbeiten]")
     expect(pg.locator("#ei .ing .ia").first).to_have_value("1,5")
     pg.fill("#et", "")
     pg.click("dialog >> text=Speichern")
@@ -127,7 +127,7 @@ def test_manual_recipe_create_edit_and_validation(open_page):
     pg.locator("#ei .ing .ia").first.fill("1/2")
     pg.click("dialog >> text=Speichern")
     expect(pg.locator("dialog ul li").first).to_have_text("0,5 kg Kartoffeln")
-    pg.click("dialog >> text=Schließen")
+    pg.click("dialog [aria-label=Schließen]")
     expect(pg.locator(".tile", has_text="Abends")).to_contain_text("1 Rezept")
 
 
@@ -219,7 +219,7 @@ def test_collection_dropdowns_offer_all_collections(open_page, client, monkeypat
     pg.click("[aria-label=Zurück]")
     pg.locator(".tile", has_text="Abends").click()
     pg.locator(".card", has_text="Flammkuchen").click()
-    pg.click("dialog >> text=Bearbeiten")
+    pg.click("dialog [aria-label=Bearbeiten]")
     expect(pg.locator("#ec")).to_have_value("Abends")
     pg.select_option("#ec", "Mittag")
     pg.click("dialog >> text=Speichern")
@@ -252,6 +252,37 @@ def test_plan_cart_toggle_and_shopping_list(open_page, client):
     pg.locator("details button").click()
     expect(pg.locator("details")).to_have_count(0)
     expect(pg.locator("label.row span:not(.q)")).to_have_text(["Kaffee"])
+
+
+def test_remove_planned_meal_and_undo(open_page, client):
+    rid = seed_recipe(client, "Linsensuppe", servings=2)
+    pid = client.post("/api/plan", json={"day": date.today().isoformat(), "recipe_id": rid, "servings": 3}).json()["id"]
+    client.post("/api/shopping/recipes", json={"plan_id": pid})
+    pg = open_page()
+    pg.click("nav >> text=Planer")
+    expect(pg.locator(".day.today em")).to_have_text("Heute")
+    expect(pg.locator(".cart.on")).to_have_text("Auf der Liste")
+
+    pg.click("[aria-label='Linsensuppe aus dem Plan entfernen']")
+    expect(pg.locator(".card.meal")).to_have_count(0)
+    expect(pg.locator("#toast")).to_contain_text("„Linsensuppe“ entfernt")
+    assert client.get("/api/shopping").json()["recipes"] == []
+
+    pg.click("#toast >> text=Rückgängig")
+    expect(pg.locator(".card.meal")).to_contain_text("3 Portionen")
+    expect(pg.locator(".cart.on")).to_have_count(1)  # back on the shopping list too
+    [entry] = client.get("/api/shopping").json()["recipes"]
+    assert (entry["title"], entry["servings"]) == ("Linsensuppe", 3)
+
+
+def test_week_navigation_back_to_this_week(open_page):
+    pg = open_page()
+    pg.click("nav >> text=Planer")
+    expect(pg.locator(".wk-label small")).to_have_text("Diese Woche")
+    pg.click("[aria-label='Nächste Woche']")
+    expect(pg.locator(".day.today")).to_have_count(0)
+    pg.click("text=Zu dieser Woche")
+    expect(pg.locator(".day.today")).to_have_count(1)
 
 
 def test_same_name_different_units_is_one_row(open_page, client):
@@ -314,8 +345,7 @@ def test_offline_changes_are_queued_and_synced(open_page, client):
     a.click("nav >> text=Einkaufsliste")
     a.locator("details summary").click()
     a.locator("details button").click()
-    a.wait_for_timeout(300)
-    assert a.dialogs == ["Dafür ist eine Verbindung zu Home Assistant nötig."]
+    expect(a.locator("#toast")).to_have_text("Dafür ist eine Verbindung zu Home Assistant nötig.")
     a.close()  # closed while offline: the queue must survive
 
     ctx_a.set_offline(False)
@@ -369,9 +399,14 @@ def test_collections_grid_search_rename_delete(open_page, client):
     pg.click("[aria-label=Zurück]")
     pg.locator(".tile", has_text="Abends").click()
     pg.click("[aria-label='Sammlung bearbeiten']")
-    pg.click("dialog >> text=Löschen")
+    pg.click("#dlg >> text=Löschen")
+    expect(pg.locator("#ask p")).to_have_text("Sammlung „Abends“ löschen? 1 Rezept wird nach „Unsortiert“ verschoben.")
+    pg.click("#ask >> text=Abbrechen")
+    expect(pg.locator(".tile b")).to_have_count(0)  # still in the collection view
+    pg.click("#dlg >> text=Löschen")
+    pg.click("#ask button >> text=Löschen")
     expect(pg.locator(".tile b")).to_have_text(["Alle Rezepte", "Unsortiert", "Mittagessen", "Frühstück"])
-    assert pg.dialogs == ["Sammlung „Abends“ löschen? 1 Rezept wird nach „Unsortiert“ verschoben."]
+    expect(pg.locator("#toast")).to_have_text("Sammlung gelöscht")
 
 
 # --- Ingredients page ----------------------------------------------------------------------
@@ -460,7 +495,7 @@ def test_rate_recipe_in_detail_and_see_it_on_the_card(open_page, client):
     pg.locator(".stars button").nth(1).click()  # same rating again removes it
     expect(pg.locator(".stars button.on")).to_have_count(0)
     assert rating() is None
-    pg.click("dialog >> text=Schließen")
+    pg.click("dialog [aria-label=Schließen]")
     expect(pg.locator(".card .rating")).to_have_count(0)
 
 
@@ -472,7 +507,7 @@ def test_rate_recipe_from_the_planner(open_page, client):
     pg.locator(".card", has_text="Linsensuppe").click()
     pg.locator(".stars button").nth(4).click()
     expect(pg.locator(".stars button.on")).to_have_count(5)
-    expect(pg.locator("dialog small").first).to_contain_text("4 Portionen")  # still the planned servings
+    expect(pg.locator("dialog .chips")).to_contain_text("4 Portionen")  # still the planned servings
     assert client.get(f"/api/recipes/{rid}").json()["rating"] == 5
 
 
@@ -510,3 +545,34 @@ def test_default_theme_outside_home_assistant(open_page):
     pg = open_page()
     expect(pg.locator("nav button.on")).to_have_css("color", "rgb(3, 169, 244)")  # HA's default primary
     expect(pg.locator("html")).not_to_have_attribute("data-theme", re.compile("."))
+
+
+def test_delete_recipe_from_editor(open_page, client):
+    seed_recipe(client, "Linsensuppe", collection="Mittag")
+    pg = open_page()
+    pg.locator(".tile", has_text="Mittag").click()
+    expect(pg.locator(".card .ph")).to_have_text("L")  # no picture: first letter
+    pg.locator(".card").click()
+    pg.click("dialog [aria-label=Bearbeiten]")
+    pg.click("dialog >> text=Rezept löschen")
+    expect(pg.locator("#ask p")).to_contain_text("„Linsensuppe“ löschen?")
+    pg.click("#ask button >> text=Abbrechen")
+    pg.click("dialog >> text=Abbrechen")  # editor back to the recipe
+    expect(pg.locator("dialog h3")).to_have_text("Linsensuppe")
+    pg.click("dialog [aria-label=Bearbeiten]")
+    pg.click("dialog >> text=Rezept löschen")
+    pg.click("#ask button >> text=Löschen")
+    expect(pg.locator("#toast")).to_have_text("Rezept gelöscht")
+    expect(pg.locator("#dlg")).not_to_be_visible()
+    assert client.get("/api/recipes").json() == []
+
+
+def test_put_recipe_on_list_from_detail(open_page, client):
+    seed_recipe(client, "Linsensuppe")
+    pg = open_page()
+    pg.locator(".tile", has_text="Alle Rezepte").click()
+    pg.locator(".card").click()
+    pg.click("dialog >> text=Einkaufsliste")
+    expect(pg.locator("#toast")).to_contain_text("Auf der Einkaufsliste")
+    pg.click("#toast >> text=Ansehen")
+    expect(pg.locator("details summary")).to_have_text("Für 1 Rezept")

@@ -22,6 +22,7 @@
   - [0017: Recipe rating](decisions/0017-recipe-rating.md)
   - [0018: Import links shared to Home Assistant](decisions/0018-share-import.md)
   - [0019: Visual system following the Home Assistant theme](decisions/0019-visual-system.md)
+  - [0020: Screen redesign: bottom sheets, in-app confirmations, undo](decisions/0020-screen-redesign.md)
 
 ## Origin
 

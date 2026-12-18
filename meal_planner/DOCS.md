@@ -50,9 +50,10 @@ Die App startet im Reiter **Sammlungen**. Er zeigt alle Sammlungen als Kacheln m
 
 - **Neue Sammlung:** Kachel **Sammlung erstellen**, oder beim Import bzw. im Rezept unter **Sammlung** den Eintrag **+ Neue Sammlung …** wählen und einen Namen eingeben. Gibt es den Namen schon (Groß- und Kleinschreibung egal), landet das Rezept in der bestehenden Sammlung.
 - **Sammlung wählen:** Beim Import ist die gerade geöffnete Sammlung vorausgewählt; die Liste zeigt alle Sammlungen.
-- **Umbenennen oder löschen:** Sammlung öffnen → **⋯**. Beim Löschen wandern die Rezepte nach „Unsortiert“; „Unsortiert“ selbst bleibt immer bestehen.
+- **Umbenennen oder löschen:** Sammlung öffnen → **⋮** (oben rechts). Beim Löschen wandern die Rezepte nach „Unsortiert“; „Unsortiert“ selbst bleibt immer bestehen.
 - **Einplanen:** Rezept öffnen → **Einplanen**, Tag (heute bis in zwei Wochen) und Portionen wählen. **Zum Planer** springt danach in die passende Woche.
-- **Rezept verschieben:** Rezept öffnen → **Bearbeiten** → Sammlung ändern.
+- **Rezept verschieben:** Rezept öffnen → Stift (**Bearbeiten**) → Sammlung ändern.
+- **Rezept löschen:** Rezept öffnen → Stift (**Bearbeiten**) → **Rezept löschen**. Es verschwindet auch aus Planer und Einkaufsliste.
 - **Bewerten:** Rezept öffnen (aus den Sammlungen oder dem Planer) und 1 bis 5 Sterne antippen; nochmal auf denselben Stern tippen entfernt die Bewertung. Die Sterne stehen dann auch auf der Rezeptkarte.
 - **Suche:** Das Suchfeld oben durchsucht alle Rezepte nach Titel und Zutaten, z. B. „Linsen“ oder „Hähnchen“.
 
@@ -69,7 +70,7 @@ Ist nur eine Zutat angehakt, wird sie umbenannt. Die Änderung gilt für alle Re
 ## Rezept selbst eingeben oder korrigieren
 
 - **Neu:** im Dialog **+ Rezept hinzufügen** auf **Manuell eingeben** tippen.
-- **Korrigieren:** Rezept öffnen → **Bearbeiten**. So lassen sich auch Fehler beim Import beheben, z. B. falsche Mengen, Einheiten, Kategorien oder Portionen.
+- **Korrigieren:** Rezept öffnen → Stift (**Bearbeiten**). So lassen sich auch Fehler beim Import beheben, z. B. falsche Mengen, Einheiten, Kategorien oder Portionen.
 
 Je Zutat gibt es Menge, Einheit, Name, Kategorie und einen optionalen Hinweis. Mengen dürfen mit Komma oder als Bruch eingegeben werden (`1,5` oder `1/2`). Die Zubereitung steht in einem Textfeld, ein Schritt pro Zeile. Ist ein bearbeitetes Rezept auf der Einkaufsliste, wird die Liste automatisch angepasst.
 
@@ -77,9 +78,10 @@ Für längere Rezepte geht es oft schneller, den Text in das Textfeld beim Impor
 
 ## Einkaufsliste
 
-- **Der Einkaufswagen im Planer** setzt ein geplantes Gericht auf die Einkaufsliste oder nimmt es wieder herunter.
+- **Einkaufsliste / Auf der Liste** an einem Gericht im Planer setzt es auf die Einkaufsliste oder nimmt es wieder herunter.
+- **✕** an einem Gericht nimmt es aus dem Plan; **Rückgängig** im Hinweis unten holt es zurück.
 - **Woche auf die Einkaufsliste** fügt alle Gerichte der angezeigten Woche hinzu, in der aktuellen Woche ab heute.
-- In einem Rezept aus den **Sammlungen** setzt **Auf die Einkaufsliste** das Rezept ohne Planung auf die Liste.
+- In einem Rezept aus den **Sammlungen** setzt **Einkaufsliste** das Rezept ohne Planung auf die Liste.
 - **Für N Rezepte** oben in der Liste zeigt, welche Rezepte enthalten sind; mit ✕ wird ein Rezept wieder entfernt.
 
 Mengen werden auf die Portionen umgerechnet und gleiche Zutaten zusammengefasst. Dieselbe Zutat in verschiedenen Einheiten steht in einer Zeile, z. B. „Butter 50 g + 2 EL“; ein Haken hakt alles ab. Abgehakte Einträge bleiben abgehakt, außer ein neu hinzugefügtes Rezept braucht mehr davon. Der Papierkorb bei **Erledigt** räumt abgehakte Einträge weg, **Liste leeren** entfernt alles. Von Hand hinzugefügte Artikel bleiben erhalten, bis sie abgehakt und weggeräumt werden.

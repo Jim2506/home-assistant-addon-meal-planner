@@ -1,31 +1,41 @@
 // Recipe dialogs: detail view, editor (decision 0009) and import.
 import { api } from '../api.js';
-import { $, closeDialog, on, openDialog, render, state } from '../core.js';
-import { addDays, fmt, html, iso, monday, num, parseAmount } from '../format.js';
+import { $, ask, closeDialog, on, openDialog, render, state, toast } from '../core.js';
+import { addDays, fmt, html, iso, monday, num, parseAmount, placeholder } from '../format.js';
 import { icon } from '../icons.js';
 import { NEW_COLLECTION_MISSING, collectionPicker, currentCollection, pickedCollection } from './collections.js';
 
 // --- Detail -------------------------------------------------------------------------------
-// Opened from the planner (data-servings set), amounts are scaled to the planned servings.
+// Opened from the planner (data-servings set), amounts are scaled to the planned servings and
+// the plan/list actions are left out (the planner card has them).
 async function showRecipe(id, servings) {
   const r = await api('recipes/' + id);
   const factor = servings && r.servings ? servings / r.servings : 1;
   const source = /^https?:\/\//.test(r.source_url || '')
-    ? html` · <a href="${r.source_url}" target="_blank" rel="noopener">Original ansehen</a>` : '';
+    ? html`<a class="chip" href="${r.source_url}" target="_blank" rel="noopener">${icon('external')}Original</a>` : '';
   openDialog(html`
-    ${r.thumbnail ? html`<img class="hero" src="${r.thumbnail}">` : ''}
-    <h3 tabindex="-1" autofocus>${r.title}</h3><small>${servings || r.servings} Portionen${source}</small>
+    <div class="hero">
+      ${r.thumbnail ? html`<img src="${r.thumbnail}" alt="">` : placeholder(r.title, 'ph big')}
+      <button class="icon-btn over" data-act="closeDialog" title="Schließen" aria-label="Schließen">${icon('close')}</button>
+      <button class="icon-btn over right" data-act="editRecipe" data-id="${r.id}" title="Bearbeiten" aria-label="Bearbeiten">${icon('edit')}</button>
+    </div>
+    <h3 tabindex="-1" autofocus>${r.title}</h3>
+    <div class="chips">
+      <span class="chip">${icon('people')}${servings || r.servings} Portionen</span>
+      <span class="chip">${icon('folder')}${r.collection}</span>
+      ${source}
+    </div>
     ${stars(r, servings)}
     <h4>Zutaten</h4>
-    <ul>${r.ingredients.map((i) => html`<li><b>${i.amount == null ? '' : fmt(i.amount * factor, i.unit)}</b> ${i.name}${i.note ? html` <small>(${i.note})</small>` : ''}</li>`)}</ul>
-    <h4>Zubereitung</h4>
-    <ol>${r.steps.map((s) => html`<li>${s}</li>`)}</ol>
-    <div class="actions">
-      ${servings ? '' : html`<button class="btn" data-act="planRecipe" data-id="${r.id}" data-servings="${r.servings}">${icon('plan')}Einplanen</button>
-      <button class="btn secondary" data-act="listRecipe" data-id="${r.id}">${icon('cartPlus')}Auf die Einkaufsliste</button>`}
-      <button class="btn secondary" data-act="editRecipe" data-id="${r.id}">${icon('edit')}Bearbeiten</button>
-      <button class="btn secondary" data-act="closeDialog">Schließen</button>
-    </div>`);
+    <ul class="ingredients">${r.ingredients.map((i) => html`
+      <li><span class="amt">${i.amount == null ? '' : fmt(i.amount * factor, i.unit)}</span>
+        <span>${i.name}${i.note ? html` <small>${i.note}</small>` : ''}</span></li>`)}</ul>
+    ${r.steps.length ? html`<h4>Zubereitung</h4><ol class="steps">${r.steps.map((s) => html`<li>${s}</li>`)}</ol>` : ''}
+    ${servings ? '' : html`
+      <div class="actions sticky">
+        <button class="btn secondary" data-act="listRecipe" data-id="${r.id}">${icon('cartPlus')}Einkaufsliste</button>
+        <button class="btn" data-act="planRecipe" data-id="${r.id}" data-servings="${r.servings}">${icon('plan')}Einplanen</button>
+      </div>`}`);
 }
 on('showRecipe', (el) => showRecipe(+el.dataset.id, +el.dataset.servings || null));
 
@@ -46,7 +56,7 @@ on('rateRecipe', async (el) => {
 // From the collections: put a recipe on the list without planning it.
 on('listRecipe', async (el) => {
   await api('shopping/recipes', 'POST', { recipe_id: +el.dataset.id });
-  openDialog(html`<p>Das Rezept ist jetzt auf der Einkaufsliste.</p><div class="actions"><button class="btn" data-act="closeDialog">OK</button></div>`);
+  toast('Auf der Einkaufsliste', { action: 'Ansehen', run: () => { closeDialog(); state.tab = 'shop'; return render(); } });
 });
 
 // From the collections: plan a recipe on one of the next two weeks' days.
@@ -86,10 +96,13 @@ on('openPlannerAt', (el) => {
   return render();
 });
 
+// From the editor. Also removes the recipe from plan and shopping list.
 on('deleteRecipe', async (el) => {
-  if (!confirm('Rezept löschen?')) return;
+  if (!(await ask(`„${el.dataset.title}“ löschen? Es wird auch aus Planer und Einkaufsliste entfernt.`, { ok: 'Löschen', danger: true }))) return;
   await api('recipes/' + el.dataset.id, 'DELETE');
-  return render();
+  closeDialog();
+  await render();
+  toast('Rezept gelöscht');
 });
 
 // --- Editor -------------------------------------------------------------------------------
@@ -100,12 +113,12 @@ function ingredientRow(i = {}) {
   const options = (values, selected) => values.map((v) => html`<option ${v === selected ? html`selected` : ''}>${v}</option>`);
   $('#ei').insertAdjacentHTML('beforeend', String(html`
     <div class="ing">
-      <input class="ia" inputmode="decimal" placeholder="Menge" value="${num(i.amount)}">
-      <select class="iu"><option value="">–</option>${options(meta.units, i.unit)}</select>
-      <input class="in" placeholder="Zutat" value="${i.name}">
+      <input class="ia" inputmode="decimal" placeholder="Menge" aria-label="Menge" value="${num(i.amount)}">
+      <select class="iu" aria-label="Einheit"><option value="">–</option>${options(meta.units, i.unit)}</select>
+      <input class="in" placeholder="Zutat" aria-label="Zutat" value="${i.name}">
       <button class="icon-btn" data-act="removeIngredient" title="Zutat entfernen" aria-label="Zutat entfernen">${icon('close')}</button>
-      <select class="ic">${options(meta.categories, i.category || 'Sonstiges')}</select>
-      <input class="io" placeholder="Hinweis (optional)" value="${i.note}">
+      <select class="ic" aria-label="Kategorie">${options(meta.categories, i.category || 'Sonstiges')}</select>
+      <input class="io" placeholder="Hinweis" aria-label="Hinweis" value="${i.note}">
     </div>`));
 }
 on('addIngredient', () => ingredientRow());
@@ -123,11 +136,12 @@ async function editRecipe(id) {
     </div>
     <label>Quelle (Link, optional)<input id="eu" type="url" value="${v.source_url}"></label>
     <h4>Zutaten</h4><div id="ei"></div>
-    <div class="actions"><button class="btn secondary" data-act="addIngredient">${icon('plus')}Zutat hinzufügen</button></div>
+    <button class="btn secondary add-ing" data-act="addIngredient">${icon('plus')}Zutat hinzufügen</button>
     <h4>Zubereitung</h4><textarea id="ez" rows="6" placeholder="Ein Schritt pro Zeile">${v.steps.join('\n')}</textarea>
     <p id="em" class="err"></p>
-    <div class="actions">
-      <button class="btn secondary" data-act="closeDialog">Abbrechen</button>
+    ${id ? html`<button class="btn danger" data-act="deleteRecipe" data-id="${id}" data-title="${v.title}">${icon('delete')}Rezept löschen</button>` : ''}
+    <div class="actions sticky">
+      <button class="btn secondary" data-act="${id ? 'showRecipe' : 'closeDialog'}" data-id="${id || ''}">Abbrechen</button>
       <button class="btn" data-act="saveRecipe" data-id="${id || ''}">Speichern</button>
     </div>`);
   (v.ingredients.length ? v.ingredients : [{}]).forEach(ingredientRow);

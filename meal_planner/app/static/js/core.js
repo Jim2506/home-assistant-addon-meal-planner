@@ -46,6 +46,46 @@ export function openDialog(markup) {
 }
 export const closeDialog = () => $('#dlg').close();
 
+// In-app confirmation instead of confirm() (which looks foreign and is blocked in some webviews).
+// Resolves true for the confirm button, false for cancel, Escape or the backdrop.
+export function ask(message, { ok = 'OK', danger = false } = {}) {
+  const d = $('#ask');
+  d.innerHTML = String(html`
+    <p>${message}</p>
+    <div class="actions">
+      <button class="btn secondary" value="">Abbrechen</button>
+      <button class="btn ${danger ? 'destructive' : ''}" value="ok">${ok}</button>
+    </div>`);
+  return new Promise((resolve) => {
+    d.onclick = (e) => {
+      const b = e.target.closest('button');
+      if (b && !b.closest('#toast')) d.close(b.value);
+      else if (e.target === d) d.close(''); // backdrop
+    };
+    d.onclose = () => resolve(d.returnValue === 'ok');
+    d.returnValue = '';
+    d.showModal();
+    d.querySelector('[value=ok]').focus();
+  });
+}
+
+// Snackbar above the navigation, e.g. "Entfernt · Rückgängig". A new one replaces the old one.
+// A popover, so it shows above an open modal dialog. Everything outside a modal dialog is inert,
+// so while one is open the snackbar is moved into it (and closes with it).
+// The element is kept here: replacing a dialog's content may remove it from the page.
+let toastTimer, toastEl;
+export function toast(message, { action, run, ms = 5000 } = {}) {
+  const t = (toastEl ||= $('#toast'));
+  clearTimeout(toastTimer);
+  if (t.matches(':popover-open')) t.hidePopover();
+  ([...document.querySelectorAll('dialog[open]')].pop() || document.body).append(t); // #ask is after #dlg
+  t.innerHTML = String(html`<span>${message}</span>${action ? html`<button>${action}</button>` : ''}`);
+  t.showPopover();
+  const hide = () => { if (t.matches(':popover-open')) t.hidePopover(); };
+  if (action) t.querySelector('button').onclick = () => { hide(); Promise.resolve().then(run).catch(report); };
+  toastTimer = setTimeout(hide, ms);
+}
+
 // --- Actions --------------------------------------------------------------------------
 // Markup declares behaviour with data attributes instead of inline handlers (ES modules
 // have no globals): data-act (click), data-change, data-input, data-enter (Enter key),
@@ -58,10 +98,10 @@ export const on = (name, fn) => {
   actions[name] = fn;
 };
 
-const report = (e) => {
+function report(e) {
   console.error(e);
-  alert(e.message);
-};
+  toast(e.message, { ms: 8000 });
+}
 
 function dispatch(attr) {
   return (event) => {
