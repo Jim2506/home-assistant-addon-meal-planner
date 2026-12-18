@@ -97,7 +97,7 @@ Markup declares behaviour with `data-act` (click), `data-change`, `data-input`, 
 
 ## Import pipeline
 
-`importer.import_one()` routes: pasted text → directly to the LLM; Instagram URL → caption fetch ([0004](decisions/0004-import-pipeline.md)); other URL → schema.org via `recipe-scrapers`, else visible page text ([0008](decisions/0008-web-page-import.md)). Instagram fetches use the configured login, and failed ones name an expired or missing login ([0013](decisions/0013-instagram-login.md)). All paths end in `extract_recipe()` (forced tool call) so every recipe has the same German, structured shape.
+`importer.import_one()` routes: pasted text → directly to the LLM; Instagram URL → caption fetch ([0004](decisions/0004-import-pipeline.md)); other URL → schema.org via `recipe-scrapers`, else visible page text ([0008](decisions/0008-web-page-import.md)). Instagram fetches use the configured login, and failed ones name an expired or missing login ([0013](decisions/0013-instagram-login.md)). All paths end in `extract_recipe()` (one `save_recipe` tool call, asked for, not forced: [0014](decisions/0014-tool-call-not-forced.md)) so every recipe has the same German, structured shape.
 
 ## Tests
 

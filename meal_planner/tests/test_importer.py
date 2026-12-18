@@ -252,9 +252,12 @@ def test_other_failure_without_login_stays_technical(all_methods_fail):
 # --- extract_recipe response handling (fake Anthropic SDK) ----------------------
 
 def fake_anthropic(monkeypatch, stop_reason="tool_use", blocks=()):
+    """Returns the keyword arguments of the request once extract_recipe ran."""
     msg = types.SimpleNamespace(stop_reason=stop_reason, content=list(blocks))
-    client = types.SimpleNamespace(messages=types.SimpleNamespace(create=lambda **kw: msg))
+    request = {}
+    client = types.SimpleNamespace(messages=types.SimpleNamespace(create=lambda **kw: request.update(kw) or msg))
     monkeypatch.setitem(sys.modules, "anthropic", types.SimpleNamespace(Anthropic=lambda: client))
+    return request
 
 
 @pytest.fixture
@@ -271,9 +274,24 @@ def test_extract_returns_tool_input(monkeypatch, real_extract):
     assert importer.extract_recipe("text") == {"x": 1}
 
 
+def test_extract_does_not_force_the_tool(monkeypatch, real_extract):
+    """Models that think reject tool_choice "tool"/"any"; the prompt asks for the call instead."""
+    request = fake_anthropic(monkeypatch, blocks=[types.SimpleNamespace(type="tool_use", input={})])
+    importer.extract_recipe("text")
+    assert request["tool_choice"]["type"] == "auto"
+    assert [t["name"] for t in request["tools"]] == ["save_recipe"]
+    assert "save_recipe" in request["system"]
+
+
+def test_extract_skips_thinking_blocks(monkeypatch, real_extract):
+    fake_anthropic(monkeypatch, blocks=[types.SimpleNamespace(type="thinking", thinking="..."),
+                                        types.SimpleNamespace(type="tool_use", input={"x": 1})])
+    assert importer.extract_recipe("text") == {"x": 1}
+
+
 def test_extract_without_tool_call_fails_clearly(monkeypatch, real_extract):
-    fake_anthropic(monkeypatch, blocks=[types.SimpleNamespace(type="text")])
-    with pytest.raises(RuntimeError, match="kein Rezept geliefert"):
+    fake_anthropic(monkeypatch, blocks=[types.SimpleNamespace(type="text", text="Ich sehe hier kein Rezept.")])
+    with pytest.raises(RuntimeError, match="kein Rezept geliefert: Ich sehe hier kein Rezept."):
         importer.extract_recipe("text")
 
 
