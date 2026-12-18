@@ -31,7 +31,7 @@ Roughly by priority.
 
 ## Shopping list
 
-- Ingredient names are merged only on exact (case-insensitive) match. New imports reuse existing names ([0015](decisions/0015-ingredient-names.md)), but recipes imported earlier or typed in by hand can still differ ("Zwiebel" / "Zwiebeln"). The "Zutaten" page merges them by hand ([0016](decisions/0016-merge-ingredients.md)); there are no automatic suggestions for similar names.
+- Ingredient names are merged only on exact (case-insensitive) match. New imports reuse existing names ([0015](decisions/0015-ingredient-names.md)), but recipes imported earlier or typed in by hand can still differ ("Zwiebel" / "Zwiebeln"). The "Zutaten" page merges them by hand ([0016](decisions/0016-merge-ingredients.md)); it suggests similar names ([0023](decisions/0023-ingredient-suggestions.md)), but not synonyms (Möhre / Karotte).
 - Merging an ingredient with and without amount loses the "n.B." hint.
 - Ingredient notes on the shopping list include preparation hints ("gewürfelt"), not only variants; the model doesn't separate them.
 - Offline: the app can't be opened without a connection to HA (ingress); an item added offline can appear twice if the response was lost; conflicting offline checks are last-write-wins.

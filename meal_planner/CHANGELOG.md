@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16.0
+
+- "Zutaten zusammenführen" suggests names that probably mean the same ingredient, e.g. "Zwiebel" and "Zwiebeln" or "Knoblauch" and "Knoblauchzehen"; merge with one tap or hide the suggestion.
+
 ## 0.15.0
 
 - Imported recipes that don't state their servings are marked "Portionen geschätzt" until you check them in the editor.

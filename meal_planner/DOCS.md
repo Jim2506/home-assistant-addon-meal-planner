@@ -68,6 +68,8 @@ Verschiedene Namen für dieselbe Zutat (z. B. „Knoblauch“ und „Knoblauchze
 2. Die gleichen Zutaten anhaken (das Filterfeld hilft, z. B. „zwiebel“).
 3. **N zusammenführen** → neuen Namen wählen (vorausgewählt ist der häufigste) oder **Anderer Name …** → **Zusammenführen**.
 
+Oben stehen **Vorschläge** für Namen, die wahrscheinlich dieselbe Zutat meinen (z. B. „Zwiebel“ und „Zwiebeln“, „Knoblauch“ und „Knoblauchzehen“). **Zusammenführen** öffnet direkt den Dialog dazu, ✕ blendet einen unpassenden Vorschlag auf diesem Gerät aus.
+
 Ist nur eine Zutat angehakt, wird sie umbenannt. Die Änderung gilt für alle Rezepte und die Einkaufsliste und lässt sich nicht rückgängig machen. Varianten wie „Schmelzkäse light“ → „Schmelzkäse“ bleiben als Hinweis („light“) an der Zutat erhalten.
 
 ## Rezept selbst eingeben oder korrigieren

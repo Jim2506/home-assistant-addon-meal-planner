@@ -677,3 +677,29 @@ def test_guessed_servings_are_flagged_until_checked(open_page, client):
     pg.click("dialog >> text=Speichern")
     expect(pg.locator("dialog .chips")).to_contain_text("4 Portionen")
     expect(pg.locator("dialog .chip.warn")).to_have_count(0)
+
+
+def test_ingredient_suggestions(open_page, client):
+    ing = lambda name: {"name": name, "amount": 1, "unit": "Stk.", "category": "Obst & Gemüse"}
+    seed_recipe(client, "Pasta", ingredients=[ing("Zwiebel"), ing("Knoblauch")])
+    seed_recipe(client, "Curry", ingredients=[ing("Zwiebel"), ing("Knoblauchzehen")])
+    seed_recipe(client, "Suppe", ingredients=[ing("Zwiebeln"), ing("Knoblauch")])
+    pg = open_page()
+    pg.click("text=Zutaten zusammenführen")
+    suggestion = pg.locator(".suggestion")
+    expect(suggestion).to_have_count(2)
+    expect(suggestion.first).to_contain_text("Knoblauch, Knoblauchzehen")
+
+    pg.locator(".suggestion", has_text="Zwiebeln").locator("text=Zusammenführen").click()
+    expect(pg.locator("#mt")).to_have_value("Zwiebel")
+    pg.click("dialog button >> text=Zusammenführen")
+    pg.click("dialog >> text=OK")
+    expect(suggestion).to_have_count(1)
+    assert "Zwiebeln" not in [i["name"] for i in client.get("/api/ingredients").json()]
+
+    pg.click("[aria-label='Vorschlag ausblenden']")
+    expect(suggestion).to_have_count(0)
+    pg.reload()
+    pg.click("text=Zutaten zusammenführen")
+    expect(pg.locator("#il .row").first).to_be_visible()
+    expect(suggestion).to_have_count(0)  # dismissed stays dismissed on this device

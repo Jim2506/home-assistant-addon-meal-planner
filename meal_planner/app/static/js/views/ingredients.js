@@ -6,6 +6,7 @@ import { html } from '../format.js';
 import { icon } from '../icons.js';
 
 let ingredients = []; // { name, recipes, category }, sorted by name
+let suggestions = []; // { names, target } from the server, minus dismissed ones (decision 0023)
 const selected = new Set(); // names as listed
 let filter = '';
 
@@ -13,11 +14,25 @@ const byName = (a, b) => a.name.localeCompare(b.name, 'de', { sensitivity: 'base
 const recipesText = (n) => (n === 1 ? 'in 1 Rezept' : `in ${n} Rezepten`);
 
 registerView('ing', async () => {
-  ingredients = (await api('ingredients')).sort(byName);
+  let all;
+  [ingredients, all] = await Promise.all([api('ingredients'), api('ingredients/suggestions')]);
+  ingredients.sort(byName);
+  const hidden = dismissed();
+  suggestions = all.filter((s) => !hidden.includes(suggestionKey(s.names)));
   for (const name of [...selected]) if (!ingredients.some((i) => i.name === name)) selected.delete(name);
   return html`
     <div class="hd"><button class="icon-btn" data-act="tab" data-tab="rec" title="Zurück" aria-label="Zurück">${icon('back')}</button><h2>Zutaten</h2></div>
     <p class="row mut">Gleiche Zutaten mit verschiedenen Namen auswählen und zusammenführen, z. B. „Knoblauch“ und „Knoblauchzehen“. Das ändert die Zutat in allen Rezepten.</p>
+    ${suggestions.length ? html`
+      <h4>Vorschläge</h4>
+      <div class="list">${suggestions.map((s) => html`
+        <div class="row suggestion">
+          <span>${s.names.join(', ')}<small class="mut">→ ${s.target}</small></span>
+          <button class="btn secondary" data-act="useSuggestion" data-names="${JSON.stringify(s.names)}">Zusammenführen</button>
+          <button class="icon-btn" data-act="dismissSuggestion" data-names="${JSON.stringify(s.names)}"
+            title="Vorschlag ausblenden" aria-label="Vorschlag ausblenden">${icon('close')}</button>
+        </div>`)}</div>
+      <h4>Alle Zutaten</h4>` : ''}
     <div class="search">${icon('search')}<input id="iq" type="search" placeholder="Zutaten filtern …" value="${filter}" data-input="filterIngredients"></div>
     <div id="il">${rows()}</div>
     <div id="ia" class="bar">${actionBar()}</div>`;
@@ -41,6 +56,31 @@ function actionBar() {
   return html`<button class="btn secondary" data-act="clearIngredientSelection">Auswahl aufheben</button><button class="btn" data-act="mergeDialog">${icon('merge')}${label}</button>`;
 }
 
+// Dismissed suggestions are remembered on this device; they come back if the names change.
+const DISMISSED = 'dismissedSuggestions';
+const suggestionKey = (names) => names.map((n) => n.toLowerCase()).sort().join('|');
+function dismissed() {
+  try {
+    return JSON.parse(localStorage.getItem(DISMISSED)) || [];
+  } catch {
+    return [];
+  }
+}
+on('dismissSuggestion', (el) => {
+  try {
+    localStorage.setItem(DISMISSED, JSON.stringify([...dismissed(), suggestionKey(JSON.parse(el.dataset.names))]));
+  } catch { /* private mode: shown again next time */ }
+  return render();
+});
+// Select the suggested names and open the usual merge dialog (target: the most used name).
+on('useSuggestion', (el) => {
+  selected.clear();
+  JSON.parse(el.dataset.names).forEach((n) => selected.add(n));
+  document.querySelectorAll('[data-change=selectIngredient]').forEach((box) => { box.checked = selected.has(box.dataset.name); });
+  $('#ia').innerHTML = String(actionBar());
+  mergeDialog();
+});
+
 // Only list and bar are redrawn, so the filter field keeps focus.
 on('filterIngredients', (el) => {
   filter = el.value;
@@ -57,7 +97,7 @@ on('clearIngredientSelection', () => {
 });
 
 // Target name: one of the selected names (default: the most used) or a different one.
-on('mergeDialog', () => {
+function mergeDialog() {
   const chosen = ingredients.filter((i) => selected.has(i.name)).sort((a, b) => b.recipes - a.recipes);
   const single = chosen.length === 1;
   openDialog(html`
@@ -76,7 +116,8 @@ on('mergeDialog', () => {
       <button class="btn secondary" data-act="closeDialog">Abbrechen</button>
       <button class="btn" data-act="mergeIngredients">${single ? 'Umbenennen' : 'Zusammenführen'}</button>
     </div>`);
-});
+}
+on('mergeDialog', mergeDialog);
 on('mergeTargetPicked', (el) => {
   const name = $('#mt-new');
   name.hidden = el.value !== '';

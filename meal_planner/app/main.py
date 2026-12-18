@@ -28,7 +28,7 @@ if OPTS.get("anthropic_api_key"):
     os.environ["ANTHROPIC_API_KEY"] = OPTS["anthropic_api_key"]
 if OPTS.get("model"):
     os.environ["ANTHROPIC_MODEL"] = OPTS["model"]
-from app import importer, share, todo_sync, updater  # noqa: E402
+from app import importer, share, similar, todo_sync, updater  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
@@ -584,6 +584,12 @@ def ingredients():
             categories.setdefault(key, Counter())[i.get("category") or "Sonstiges"] += 1
     return [{"name": names[k].most_common(1)[0][0], "recipes": len(recipes[k]),
              "category": categories[k].most_common(1)[0][0]} for k in names]
+
+
+@app.get("/api/ingredients/suggestions")
+def ingredient_suggestions():
+    """Groups of names that are probably the same ingredient, for the ingredients page."""
+    return similar.suggestions(ingredients())
 
 
 @app.post("/api/ingredients/merge")

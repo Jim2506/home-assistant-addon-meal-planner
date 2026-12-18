@@ -27,6 +27,7 @@ meal_planner/
   app/share.py             imports links shared to HA from the Companion app (mobile_app.share)
   app/updater.py           keeps yt-dlp current inside the running add-on
   app/todo_sync.py         two-way sync of the shopping list with an HA to-do list
+  app/similar.py           suggestions of probably identical ingredient names
   app/static/              frontend: index.html, css/app.css, js/ (ES modules, no build step)
   tests/                   pytest suite (not shipped in the image)
 ```
