@@ -7,9 +7,29 @@ export const DEFAULT_COLLECTION = 'Unsortiert';
 let recipes = [];
 let collections = [];
 
-export const loadedCollections = () => collections;
 // Collection that new recipes go to: the one currently open, else the default.
 export const currentCollection = () => (state.coll && state.coll !== '*' ? state.coll : DEFAULT_COLLECTION);
+
+// Collection field in the import dialog and the editor: a real dropdown of all collections
+// (an <input list> only suggests names matching what's already typed), plus "new collection".
+// The empty value marks "new"; an empty name is never a valid collection.
+// The default collection is always offered (the API hides it while it's empty).
+export const collectionPicker = (id, names, selected) => html`
+  <select id="${id}" data-change="collectionPicked">
+    ${[...new Set([DEFAULT_COLLECTION, ...names, selected])].map((n) => html`<option value="${n}" ${n === selected ? html`selected` : ''}>${n}</option>`)}
+    <option value="">+ Neue Sammlung …</option>
+  </select>
+  <input id="${id}-new" placeholder="Name der neuen Sammlung" hidden>`;
+
+on('collectionPicked', (el) => {
+  const name = $(`#${el.id}-new`);
+  name.hidden = el.value !== '';
+  if (!name.hidden) name.focus();
+});
+
+// The chosen collection name, or '' when "new" was picked without a name.
+export const pickedCollection = (id) => $(`#${id}`).value || $(`#${id}-new`).value.trim();
+export const NEW_COLLECTION_MISSING = 'Bitte einen Namen für die neue Sammlung eingeben.';
 
 registerView('rec', async () => {
   [recipes, collections] = await Promise.all([api('recipes'), api('collections')]);

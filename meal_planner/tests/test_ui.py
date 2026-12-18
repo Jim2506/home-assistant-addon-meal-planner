@@ -93,7 +93,11 @@ def test_manual_recipe_create_edit_and_validation(open_page):
     pg.click("dialog >> text=Manuell eingeben")
     pg.fill("#et", "Testsuppe")
     pg.fill("#es", "3")
-    pg.fill("#ec", "Abends")
+    expect(pg.locator("#ec option")).to_have_text(["Unsortiert", "+ Neue Sammlung …"])
+    pg.select_option("#ec", label="+ Neue Sammlung …")
+    pg.click("dialog >> text=Speichern")
+    expect(pg.locator("#em")).to_have_text("Bitte einen Namen für die neue Sammlung eingeben.")
+    pg.fill("#ec-new", "Abends")
     first = pg.locator("#ei .ing").nth(0)
     first.locator(".ia").fill("1,5")
     first.locator(".iu").select_option("kg")
@@ -184,6 +188,43 @@ def test_plan_recipe_from_collection(open_page, client):
     pg.click("dialog >> text=Zum Planer")
     expect(pg.locator("nav .on")).to_have_text("Planer")
     expect(pg.locator(".card", has_text="Linsensuppe")).to_contain_text("2 Portionen")
+
+
+def test_collection_dropdowns_offer_all_collections(open_page, client, monkeypatch):
+    from app import importer
+    for title, coll in [("Suppe", "Mittag"), ("Flammkuchen", "Abends")]:
+        seed_recipe(client, title, coll)
+    seen = {}
+    monkeypatch.setattr(importer, "import_one", lambda url, caption, cookies, cookie_note=None: seen.update(url=url) or {
+        "recipe_found": True, "title": "Salat", "servings": 2, "steps": [], "thumbnail": None,
+        "ingredients": [{"name": n, "amount": 1, "unit": "Stk.", "category": "Sonstiges"} for n in "ABC"]})
+    pg = open_page()
+    pg.locator(".tile", has_text="Mittag").click()
+    pg.click("text=+ Rezept hinzufügen")
+    expect(pg.locator("#k option")).to_have_text(["Unsortiert", "Mittag", "Abends", "+ Neue Sammlung …"])
+    expect(pg.locator("#k")).to_have_value("Mittag")  # the open collection
+    expect(pg.locator("#k-new")).to_be_hidden()
+    pg.select_option("#k", label="+ Neue Sammlung …")
+    expect(pg.locator("#k-new")).to_be_focused()
+    pg.fill("#u", "https://www.instagram.com/p/abc/")
+    pg.click("#ib")
+    expect(pg.locator("#m")).to_have_text("Bitte einen Namen für die neue Sammlung eingeben.")
+    assert seen == {}
+    pg.fill("#k-new", "Salate")
+    pg.click("#ib")
+    expect(pg.locator("#dlg")).not_to_be_visible()
+    assert [r["collection"] for r in client.get("/api/recipes").json() if r["title"] == "Salat"] == ["Salate"]
+
+    # Editor: move an existing recipe to another existing collection.
+    pg.click("text=‹")
+    pg.locator(".tile", has_text="Abends").click()
+    pg.locator(".card", has_text="Flammkuchen").click()
+    pg.click("dialog >> text=Bearbeiten")
+    expect(pg.locator("#ec")).to_have_value("Abends")
+    pg.select_option("#ec", "Mittag")
+    pg.click("dialog >> text=Speichern")
+    expect(pg.locator("dialog h3")).to_have_text("Flammkuchen")
+    assert [r["collection"] for r in client.get("/api/recipes").json() if r["title"] == "Flammkuchen"] == ["Mittag"]
 
 
 # --- Planner and shopping list -----------------------------------------------------------
