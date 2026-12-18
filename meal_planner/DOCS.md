@@ -17,6 +17,8 @@ Rezepte aus Instagram importieren, im Wochenplaner einplanen und daraus eine Ein
 2. Link einfügen, Sammlung wählen, **Importieren**. Das kann ein Instagram-Beitrag oder eine Rezeptseite sein (z. B. Chefkoch oder ein Foodblog). Rezepte von englischsprachigen Seiten werden ins Deutsche übersetzt.
 3. Klappt der Link nicht (z. B. weil Instagram oder die Seite blockiert), den Beschreibungstext bzw. das Rezept von der Seite kopieren und in das Textfeld einfügen. Der eingefügte Text hat dann Vorrang; der Link wird nur noch als Quelle gespeichert.
 
+Beim Import werden Zutatennamen vereinheitlicht: Gibt es eine Zutat schon in einem anderen Rezept, wird derselbe Name verwendet (z. B. „Knoblauch“ statt „Knoblauchzehen“). Varianten wie „light“, „fettarm“ oder „Bio“ stehen als Hinweis an der Zutat, nicht im Namen, damit sie auf der Einkaufsliste zusammengefasst werden.
+
 Rezepte, deren Zutaten nur in den Kommentaren stehen („Kommentiere REZEPT“), können nicht importiert werden.
 
 ## Instagram-Login
@@ -59,7 +61,7 @@ Für längere Rezepte geht es oft schneller, den Text in das Textfeld beim Impor
 - In einem Rezept aus den **Sammlungen** setzt **Auf die Einkaufsliste** das Rezept ohne Planung auf die Liste.
 - **Für N Rezepte** oben in der Liste zeigt, welche Rezepte enthalten sind; mit ✕ wird ein Rezept wieder entfernt.
 
-Mengen werden auf die Portionen umgerechnet und gleiche Zutaten zusammengefasst. Abgehakte Einträge bleiben abgehakt, außer ein neu hinzugefügtes Rezept braucht mehr davon. **Erledigt leeren** (🗑) räumt abgehakte Einträge weg, **Liste leeren** entfernt alles. Von Hand hinzugefügte Artikel bleiben erhalten, bis sie abgehakt und weggeräumt werden.
+Mengen werden auf die Portionen umgerechnet und gleiche Zutaten zusammengefasst. Dieselbe Zutat in verschiedenen Einheiten steht in einer Zeile, z. B. „Butter 50 g + 2 EL“; ein Haken hakt alles ab. Abgehakte Einträge bleiben abgehakt, außer ein neu hinzugefügtes Rezept braucht mehr davon. **Erledigt leeren** (🗑) räumt abgehakte Einträge weg, **Liste leeren** entfernt alles. Von Hand hinzugefügte Artikel bleiben erhalten, bis sie abgehakt und weggeräumt werden.
 
 ## Einkaufen ohne Empfang
 

@@ -62,7 +62,7 @@ def test_import_error_is_returned_as_german_detail(client, monkeypatch):
 def login_seen(client, monkeypatch):
     """Records which cookie file and note the import endpoint hands to the importer."""
     seen = {}
-    monkeypatch.setattr(importer, "import_one", lambda url, caption, cookies, cookie_note=None:
+    monkeypatch.setattr(importer, "import_one", lambda url, caption, cookies, cookie_note=None, known_names=():
                         seen.update(cookies=cookies, note=cookie_note) or dict(FAKE_RECIPE))
 
     def post(**opts):
@@ -103,6 +103,25 @@ def test_cleared_session_id_removes_cookie_file(login_seen):
     assert os.path.exists(main.SESSION_COOKIES)
     login_seen()
     assert not os.path.exists(main.SESSION_COOKIES)
+
+
+def test_import_passes_known_ingredient_names(client, monkeypatch, make_recipe):
+    make_recipe("A", ings=[("Knoblauch", 1, "Stk.", "Obst & Gemüse"), ONION, ("Schmelzkäse", 100, "g", "Milch, Käse & Eier")])
+    make_recipe("B", ings=[("knoblauch", 2, "Stk.", "Obst & Gemüse"), ("Knoblauch ", 1, "TL", "Obst & Gemüse"), ONION])
+    make_recipe("C", ings=[("Zwiebel", 2, "Stk.", "Obst & Gemüse")])
+    seen = {}
+    monkeypatch.setattr(importer, "import_one", lambda url, caption, cookies, cookie_note=None, known_names=():
+                        seen.update(names=known_names) or dict(FAKE_RECIPE))
+    client.post("/api/recipes/import", json={"caption": "Text"})
+    # most frequent first, one spelling per name (the most used one), stripped
+    assert seen["names"] == ["Zwiebel", "Knoblauch", "Schmelzkäse"]
+
+
+def test_no_known_names_without_recipes(client, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(importer, "import_one", lambda *a, known_names=(), **k: seen.update(names=known_names) or dict(FAKE_RECIPE))
+    client.post("/api/recipes/import", json={"caption": "Text"})
+    assert seen["names"] == []
 
 
 # --- Recipes & plan ---------------------------------------------------------------

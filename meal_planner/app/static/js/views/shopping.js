@@ -29,14 +29,15 @@ function build() {
   const pending = list.queue().length;
   shownSig = sig;
 
-  const itemRow = (i) => html`
-    <label class="row ${i.checked ? 'done' : ''}">
-      <span>${i.name}${i.pending ? html` <small class="mut" title="noch nicht übertragen">⏳</small>` : ''}</span>
-      <span class="q">${i.manual && i.amount == null ? '' : fmt(i.amount, i.unit)}</span>
-      <input type="checkbox" data-change="checkItem" data-name="${i.name}" data-unit="${i.unit ?? ''}" ${i.checked ? html`checked` : ''}>
+  const itemRow = (g) => html`
+    <label class="row ${g.checked ? 'done' : ''}">
+      <span>${g.name}${g.pending ? html` <small class="mut" title="noch nicht übertragen">⏳</small>` : ''}</span>
+      <span class="q">${g.quantity}</span>
+      <input type="checkbox" data-change="checkItem" data-keys="${JSON.stringify(g.keys)}" ${g.checked ? html`checked` : ''}>
     </label>`;
-  const open = items.filter((i) => !i.checked);
-  const done = items.filter((i) => i.checked);
+  const groups = groupItems(items);
+  const open = groups.filter((g) => !g.checked);
+  const done = groups.filter((g) => g.checked);
   const categories = [...new Set(open.map((i) => i.category))]; // server sorts in store order
 
   return html`
@@ -56,13 +57,36 @@ function build() {
     <div class="row"><input id="n" placeholder="Artikel hinzufügen …" data-enter="addItem"><button data-act="addItem">+</button></div>`;
 }
 
+// Items with the same name (case ignored) but different units are one row: "50 g + 2 EL", one
+// checkbox for all of them. The server keeps them apart (no safe EL → g conversion); a row
+// counts as done once all its items are checked.
+function groupItems(items) {
+  const groups = new Map();
+  for (const i of items) {
+    const key = i.name.trim().toLowerCase();
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(i);
+  }
+  return [...groups.values()].map((members) => {
+    const lead = members.find((i) => !i.manual) || members[0]; // recipe items carry the real category
+    return {
+      name: lead.name,
+      category: lead.category,
+      quantity: members.filter((i) => !(i.manual && i.amount == null)).map((i) => fmt(i.amount, i.unit)).filter(Boolean).join(' + '),
+      keys: members.map((i) => [i.name, i.unit ?? null]),
+      checked: members.every((i) => i.checked),
+      pending: members.some((i) => i.pending),
+    };
+  });
+}
+
 // Offline-capable changes: show immediately, sync in the background.
-function change(op) {
-  list.enqueue(op);
+function change(...ops) {
+  ops.forEach(list.enqueue);
   if (state.tab === 'shop') setApp(build());
   refreshQuietly();
 }
-on('checkItem', (el) => change({ k: 'check', name: el.dataset.name, unit: el.dataset.unit || null, checked: el.checked }));
+on('checkItem', (el) => change(...JSON.parse(el.dataset.keys).map(([name, unit]) => ({ k: 'check', name, unit, checked: el.checked }))));
 on('addItem', () => {
   const name = $('#n').value.trim();
   if (name) change({ k: 'add', name });

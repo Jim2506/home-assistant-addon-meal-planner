@@ -17,6 +17,7 @@
   - [0012: Frontend as ES modules without a build step](decisions/0012-frontend-modules.md)
   - [0013: Instagram login via session ID, not credentials](decisions/0013-instagram-login.md)
   - [0014: Ask for the save_recipe call instead of forcing it](decisions/0014-tool-call-not-forced.md)
+  - [0015: Consistent ingredient names and grouped shopping rows](decisions/0015-ingredient-names.md)
 
 ## Origin
 
