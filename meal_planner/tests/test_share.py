@@ -178,7 +178,15 @@ def test_listener_starts_only_inside_ha(monkeypatch):
         started.append("update")
         return asyncio.sleep(3600)
 
+    class FakeSensors:
+        def __init__(self, token, read_day):
+            started.append("sensors")
+
+        async def run(self):
+            await asyncio.sleep(3600)
+
     monkeypatch.setattr(share, "ShareListener", FakeListener)
+    monkeypatch.setattr(main.ha_sensors, "PlanSensors", FakeSensors)
     monkeypatch.setattr(main.updater, "keep_ytdlp_current", fake_update)
     monkeypatch.setattr(main, "OPTS", {})
     monkeypatch.delenv("SUPERVISOR_TOKEN", raising=False)
@@ -188,10 +196,10 @@ def test_listener_starts_only_inside_ha(monkeypatch):
     monkeypatch.setenv("SUPERVISOR_TOKEN", "tok")
     with TestClient(main.app):
         pass
-    assert started == [("tok", main.import_and_store), "update"]
+    assert started == [("tok", main.import_jobs.run_shared), "sensors", "update"]
 
     started.clear()
-    monkeypatch.setattr(main, "OPTS", {"update_ytdlp": False})
+    monkeypatch.setattr(main, "OPTS", {"update_ytdlp": False, "plan_sensors": False})
     with TestClient(main.app):
         pass
-    assert started == [("tok", main.import_and_store)]
+    assert started == [("tok", main.import_jobs.run_shared)]

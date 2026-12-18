@@ -22,20 +22,24 @@ Roughly by priority.
 
 - **instaloader ignores the Instagram login** (session ID / cookies); it is only the fallback after yt-dlp.
 - **JavaScript-only or bot-protected pages** can't be fetched; only pasting the text helps.
-- **Import jobs live in memory** ([0026](decisions/0026-background-import.md)): an add-on restart during an import loses the job's message (not a finished recipe).
 
 ## Recipes
 
 - A recipe belongs to exactly one collection (tags add cross-cutting groups).
-- "Was kochen wir?" is deterministic: no "show others" yet.
+- Timers in cooking mode live in the page: closing or reloading it stops them.
 
 ## Shopping list
 
 - Ingredient names are merged only on exact (case-insensitive) match. New imports reuse existing names ([0015](decisions/0015-ingredient-names.md)), but recipes imported earlier or typed in by hand can still differ ("Zwiebel" / "Zwiebeln"). The "Zutaten" page merges them by hand ([0016](decisions/0016-merge-ingredients.md)); it suggests similar names and a small list of synonyms such as Möhre / Karotte ([0023](decisions/0023-ingredient-suggestions.md)).
 - Merging an ingredient with and without amount loses the "n.B." hint.
-- Recipes imported before 0.20.0 can still have preparation hints in the variant field (shown on the list); fix them in the editor.
+- Preparation hints in the variant field of older recipes are moved only for known words (migration 10); others stay until fixed in the editor.
+- Spoons are folded into grams only for ingredients with a known weight per spoon.
 - Left-off ingredients are matched by name: renaming or merging an ingredient later doesn't carry the choice over.
 - Offline: the app can't be opened without a connection to HA (ingress); an item added offline can appear twice if the response was lost; conflicting offline checks are last-write-wins.
+
+## Home Assistant
+
+- The plan sensors are plain states, not registered entities: no unique ID, gone after an HA restart until the add-on writes them again ([0031](decisions/0031-plan-sensors.md)).
 
 ## Engineering
 

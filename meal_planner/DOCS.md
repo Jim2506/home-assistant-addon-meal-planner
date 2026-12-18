@@ -12,6 +12,7 @@ Rezepte aus Instagram importieren, im Wochenplaner einplanen und daraus eine Ein
 | `instagram_cookies` | Optional. Alternative zur Session-ID: Pfad zu einer `cookies.txt` (Netscape-Format) eines Browsers, in dem Instagram eingeloggt ist, z. B. `/share/instagram_cookies.txt`. Ist eine Session-ID eingetragen, hat sie Vorrang. |
 | `todo_entity` | Optional. To-do-Liste in Home Assistant, mit der die Einkaufsliste abgeglichen wird, z. B. `todo.einkaufsliste` (siehe [Einkaufsliste in Home Assistant](#einkaufsliste-in-home-assistant)). |
 | `update_ytdlp` | Hält das Werkzeug für den Instagram-Abruf (yt-dlp) aktuell: beim Start und einmal am Tag. Instagram ändert sich oft, ohne Aktualisierung schlagen Importe sonst bis zur nächsten Add-on-Version fehl. Standard: an. Das Ergebnis steht im Protokoll des Add-ons. |
+| `plan_sensors` | Zeigt die Gerichte von heute und morgen als Sensoren in Home Assistant (siehe [Plan in Home Assistant](#plan-in-home-assistant)). Standard: an. |
 
 ## Rezept importieren
 
@@ -19,6 +20,8 @@ Rezepte aus Instagram importieren, im Wochenplaner einplanen und daraus eine Ein
 2. Link einfügen, Sammlung wählen, **Importieren**. Das kann ein Instagram-Beitrag oder eine Rezeptseite sein (z. B. Chefkoch oder ein Foodblog). Rezepte von englischsprachigen Seiten werden ins Deutsche übersetzt.
 3. Der Dialog schließt sich sofort, der Import läuft im Hintergrund weiter (meist unter einer Minute). Oben in den Sammlungen steht so lange „Ein Rezept wird importiert …“; du kannst währenddessen weitermachen. Ist das Rezept fertig, erscheint unten „„…“ importiert.“ mit **Ansehen**.
 4. Klappt der Link nicht (z. B. weil Instagram oder die Seite blockiert), meldet der Hinweis den Grund. **Nochmal** öffnet den Dialog mit dem Link: Beschreibungstext bzw. Rezept von der Seite kopieren und in das Textfeld einfügen. Der eingefügte Text hat dann Vorrang; der Link wird nur noch als Quelle gespeichert.
+
+**Aus einem Kochbuch oder Screenshot:** Statt eines Links **Foto oder Screenshot** antippen und bis zu vier Bilder wählen (z. B. beide Seiten eines Rezepts) oder ein Foto aufnehmen, dann **Importieren**. Das Rezept wird von den Bildern abgelesen; ein zusätzlich eingefügter Text hilft bei schwer lesbaren Stellen.
 
 Ist ein Link schon gespeichert, fragt der Essensplaner nach („Dieser Link ist schon als „…“ gespeichert.“), statt das Rezept doppelt anzulegen. Erkennt der Import nur ein oder zwei Zutaten oder leitet die Seite auf eine andere Adresse weiter, wird das Rezept trotzdem gespeichert und der Hinweis sagt, was du prüfen solltest.
 
@@ -30,7 +33,7 @@ Mit der Home-Assistant-App auf dem Handy geht es auch ohne den Essensplaner zu �
 2. **Home Assistant** als Ziel wählen (eventuell unter „Mehr“), auf dem iPhone mit **Senden** bestätigen.
 3. Der Essensplaner importiert das Rezept nach „Unsortiert“. Nach etwa einer Minute erscheint in Home Assistant eine Benachrichtigung (Glocke in der Seitenleiste): „Rezept „…“ importiert“ oder der Grund, warum es nicht geklappt hat.
 
-Geteilt werden kann alles mit einem Link. Teilst du etwas ohne Link an Home Assistant, ignoriert der Essensplaner es. Ist das Add-on gerade gestoppt oder startet neu, geht das Geteilte verloren; dann einfach nochmal teilen.
+Geteilt werden kann alles mit einem Link. Teilst du etwas ohne Link an Home Assistant, ignoriert der Essensplaner es. Läuft der Import noch, zeigt auch der Essensplaner oben in den Sammlungen „Ein Rezept wird importiert …“. Ist das Add-on gerade gestoppt, geht das Geteilte verloren; startet es während des Imports neu, meldet es das. Dann einfach nochmal teilen.
 
 Beim Import werden Zutatennamen vereinheitlicht: Gibt es eine Zutat schon in einem anderen Rezept, wird derselbe Name verwendet (z. B. „Knoblauch“ statt „Knoblauchzehen“). Sorten wie „light“, „fettarm“ oder „Bio“ stehen als Hinweis an der Zutat, nicht im Namen, damit sie auf der Einkaufsliste zusammengefasst werden. Zubereitungshinweise wie „gewürfelt“ oder „zimmerwarm“ stehen nur im Rezept, nicht auf der Einkaufsliste.
 
@@ -58,7 +61,8 @@ Die App startet im Reiter **Sammlungen**. Er zeigt alle Sammlungen als Kacheln m
 - **Umbenennen oder löschen:** Sammlung öffnen → **⋮** (oben rechts). Beim Löschen wandern die Rezepte nach „Unsortiert“; „Unsortiert“ selbst bleibt immer bestehen.
 - **Portionen umrechnen:** Im Rezept mit **−** und **+** neben den Portionen; die Mengen werden sofort umgerechnet. **Einplanen** und **Einkaufsliste** übernehmen die angezeigten Portionen, das Rezept selbst bleibt unverändert.
 - **Einplanen:** Rezept öffnen → **Einplanen**, einen oder mehrere Tage (heute bis in zwei Wochen) antippen und die Portionen pro Tag wählen. **Zum Planer** springt danach in die passende Woche. Mehr zu mehreren Tagen und Meal Prep unter [Planer](#planer).
-- **Kochmodus:** Rezept öffnen → **Kochmodus** neben „Zubereitung“. Zeigt einen Schritt nach dem anderen in großer Schrift, mit **Weiter** und **Zurück**; die Zutaten lassen sich aufklappen. Solange der Kochmodus offen ist, bleibt der Bildschirm an (wenn Browser bzw. App das unterstützen).
+- **Kochmodus:** Rezept öffnen → **Kochmodus** neben „Zubereitung“. Zeigt einen Schritt nach dem anderen in großer Schrift, mit **Weiter** und **Zurück**; die Zutaten lassen sich aufklappen. Solange der Kochmodus offen ist, bleibt der Bildschirm an (wenn Browser bzw. App das unterstützen). Steht in einem Schritt eine Zeit („20 Minuten köcheln“), startet **Timer 20 Min.** einen Timer. Er läuft weiter, wenn du zum nächsten Schritt gehst, steht oben rechts und klingelt bzw. vibriert am Ende; antippen beendet ihn. Bei „10–12 Minuten“ läuft er bis zur kürzeren Zeit. Timer laufen nur, solange der Essensplaner geöffnet ist.
+- **Notizen:** Rezept öffnen → **Notiz hinzufügen**, z. B. „Beim nächsten Mal weniger Salz“. Die Notiz steht oben im Rezept und im Kochmodus; antippen ändert sie.
 - **Schlagwörter:** Im Editor unter **Schlagwörter** mit Komma getrennt eintragen, z. B. „schnell, vegetarisch“. Ein Rezept bleibt in einer Sammlung, kann aber beliebig viele Schlagwörter haben. In einer Sammlung filtern die Schlagwort-Chips oben; die Suche findet Schlagwörter auch.
 - **Rezept verschieben:** Rezept öffnen → Stift (**Bearbeiten**) → Sammlung ändern.
 - **Rezept löschen:** Rezept öffnen → Stift (**Bearbeiten**) → **Rezept löschen**. Es verschwindet auch aus Planer und Einkaufsliste.
@@ -98,8 +102,9 @@ Für längere Rezepte geht es oft schneller, den Text in das Textfeld beim Impor
 
 - **+** an einem Tag plant ein Rezept ein. Weitere Tage lassen sich gleich mit antippen: das Rezept steht dann an jedem dieser Tage im Plan und wird für jeden Tag eingekauft.
 - **Meal Prep:** Sind mehrere Tage gewählt, einmal kochen und an den anderen Tagen die Reste essen: **Meal Prep** ankreuzen. Am ersten Tag steht das Rezept mit den Portionen für alle Tage („Meal Prep“), an den anderen Tagen „Reste vom …“. Eingekauft wird nur für den Kochtag.
-- **⋮** an einem Gericht: auf einen anderen Tag verschieben, Portionen ändern oder **Entfernen**; **Rückgängig** im Hinweis unten holt ein entferntes Gericht zurück.
-- **Was kochen wir?** schlägt gut bewertete Rezepte vor, die länger nicht dran waren (nicht in dieser Woche geplant und nicht in den letzten zwei Wochen gekocht). Antippen plant das Rezept ein.
+- **Mahlzeit:** Beim Einplanen oder über **⋮** lässt sich **Frühstück**, **Mittag** oder **Abend** wählen. Ein Tag zeigt die Gerichte in dieser Reihenfolge, Gerichte ohne Mahlzeit („Egal“) danach.
+- **⋮** an einem Gericht: auf einen anderen Tag verschieben, Portionen oder Mahlzeit ändern oder **Entfernen**; **Rückgängig** im Hinweis unten holt ein entferntes Gericht zurück.
+- **Was kochen wir?** schlägt gut bewertete Rezepte vor, die länger nicht dran waren (nicht in dieser Woche geplant und nicht in den letzten zwei Wochen gekocht). Antippen plant das Rezept ein. **Andere Vorschläge** zeigt die nächsten; die Schlagwort-Chips beschränken die Vorschläge z. B. auf „schnell“.
 - **Vorwoche übernehmen** erscheint in einer leeren Woche und kopiert alle Gerichte der Woche davor (mit **Rückgängig**).
 
 ## Einkaufsliste
@@ -109,8 +114,10 @@ Für längere Rezepte geht es oft schneller, den Text in das Textfeld beim Impor
 - **Woche auf die Einkaufsliste** fügt alle Gerichte der angezeigten Woche hinzu, in der aktuellen Woche ab heute; Vorräte und Reste-Tage bleiben weg.
 - **Für N Rezepte** oben in der Liste zeigt, welche Rezepte enthalten sind. Antippen des Rezepts („Zutaten auswählen“) ändert nachträglich, welche Zutaten weggelassen werden. Mit **−** und **+** ändert man die Portionen, für die eingekauft wird (der Planer behält seine Portionen); mit ✕ wird ein Rezept wieder entfernt.
 - Sorten aus den Rezepten stehen klein unter dem Artikel, z. B. „light“ unter Schmelzkäse.
+- Was du oft von Hand hinzufügst (z. B. Klopapier), steht unten als Vorschlag; antippen setzt es auf die Liste.
+- Die Liste ist grob wie ein Supermarkt sortiert: Obst und Gemüse zuerst, dann Brot, Trockenes und Konserven, Gewürze, Getränke, und am Ende Fleisch, Kühlregal und Tiefkühl.
 
-Mengen werden auf die Portionen umgerechnet und gleiche Zutaten zusammengefasst. Dieselbe Zutat in verschiedenen Einheiten steht in einer Zeile, z. B. „Butter 50 g + 2 EL“; ein Haken hakt alles ab. Abgehakte Einträge bleiben abgehakt, außer ein neu hinzugefügtes Rezept braucht mehr davon. Der Papierkorb bei **Erledigt** räumt abgehakte Einträge weg, **Liste leeren** entfernt alles. Von Hand hinzugefügte Artikel bleiben erhalten, bis sie abgehakt und weggeräumt werden.
+Mengen werden auf die Portionen umgerechnet und gleiche Zutaten zusammengefasst. Dieselbe Zutat in verschiedenen Einheiten steht in einer Zeile; Löffel werden dabei wenn möglich umgerechnet (Milch 100 ml + 2 EL = 130 ml, Butter 50 g + 2 EL = 80 g), sonst steht z. B. „50 g + 2 EL“ da. Ein Haken hakt alles ab. Abgehakte Einträge bleiben abgehakt, außer ein neu hinzugefügtes Rezept braucht mehr davon. Der Papierkorb bei **Erledigt** räumt abgehakte Einträge weg, **Liste leeren** entfernt alles. Von Hand hinzugefügte Artikel bleiben erhalten, bis sie abgehakt und weggeräumt werden.
 
 ## Einkaufsliste in Home Assistant
 
@@ -125,6 +132,12 @@ Danach gilt in beide Richtungen:
 - Abhaken auf einer Seite hakt auf der anderen ab.
 - In Home Assistant hinzugefügte Einträge kommen als eigene Artikel in die Einkaufsliste (nach spätestens 15 Sekunden).
 - In Home Assistant gelöschte Einträge gelten hier als erledigt; hier weggeräumte Artikel verschwinden auch in Home Assistant.
+
+## Plan in Home Assistant
+
+Das Add-on legt zwei Sensoren an: `sensor.essensplaner_heute` und `sensor.essensplaner_morgen`. Ihr Zustand sind die geplanten Gerichte, z. B. „Linsensuppe, Pfannkuchen“, oder „Nichts geplant“. Die Attribute enthalten das Datum und jedes Gericht mit Mahlzeit und Portionen.
+
+So lässt sich der Plan auf einem Dashboard anzeigen (Karte **Entität**), per Sprache abfragen oder in Automationen nutzen, z. B. als morgendliche Benachrichtigung „Heute gibt es …“. Die Sensoren werden nach jeder Änderung im Planer und alle zehn Minuten aktualisiert. Nach einem Neustart von Home Assistant fehlen sie kurz, bis das Add-on sie wieder schreibt (höchstens zehn Minuten). Abschalten über die Option `plan_sensors`.
 
 ## Einkaufen ohne Empfang
 

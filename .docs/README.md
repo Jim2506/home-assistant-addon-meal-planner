@@ -32,6 +32,8 @@
   - [0027: Check ingredients before shopping, pantry staples](decisions/0027-check-dialog-pantry.md)
   - [0028: Several days, meal prep, moving and copying plans, suggestions](decisions/0028-multi-day-planning.md)
   - [0029: Backup of all recipes as one file](decisions/0029-backup-file.md)
+  - [0030: Meal slots, notes, timers, photo import and other kitchen details](decisions/0030-kitchen-batch-2.md)
+  - [0031: Today's and tomorrow's meals as HA sensors](decisions/0031-plan-sensors.md)
 
 ## Origin
 

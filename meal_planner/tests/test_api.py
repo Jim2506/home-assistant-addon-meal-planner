@@ -169,7 +169,7 @@ def test_delete_recipe_cascades(client, make_recipe):
     open(thumb, "wb").close()
     client.delete(f"/api/recipes/{rid}")
     assert client.get(f"/api/plan?start={TODAY}").json() == []
-    assert client.get("/api/shopping").json() == {"recipes": [], "items": [], "pantry": []}
+    assert client.get("/api/shopping").json() == {"recipes": [], "items": [], "pantry": [], "frequent": []}
     assert not os.path.exists(thumb)
 
 
@@ -255,7 +255,7 @@ def test_deleting_plan_entry_takes_it_off_the_list(client, make_recipe):
     pid = plan(client, make_recipe(ings=[ONION]))
     client.post("/api/shopping/recipes", json={"plan_id": pid})
     client.delete(f"/api/plan/{pid}")
-    assert client.get("/api/shopping").json() == {"recipes": [], "items": [], "pantry": []}
+    assert client.get("/api/shopping").json() == {"recipes": [], "items": [], "pantry": [], "frequent": []}
 
 
 def test_items_sorted_unchecked_first_then_store_order(client):
@@ -269,7 +269,7 @@ def test_clear_all(client, make_recipe):
     client.post("/api/shopping/recipes", json={"plan_id": plan(client, make_recipe(ings=[ONION]))})
     client.post("/api/shopping", json={"name": "Kaffee"})
     client.delete("/api/shopping")
-    assert client.get("/api/shopping").json() == {"recipes": [], "items": [], "pantry": []}
+    assert client.get("/api/shopping").json() == {"recipes": [], "items": [], "pantry": [], "frequent": []}
 
 
 # --- Schema migration --------------------------------------------------------------
@@ -902,3 +902,115 @@ def test_backup_round_trip(client, tmp_path):
 def test_backup_rejects_other_files(client):
     r = client.post("/api/backup", json={"recipes": []})
     assert r.status_code == 422 and r.json()["detail"] == "Ungültige Eingabe: Format"
+
+
+# --- Batch 2: images, persistent jobs, meal slots, suggestions, notes, frequent items (0030) ---
+
+def test_import_from_images(client, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(importer, "import_one", lambda url, caption, cookies, cookie_note=None, known_names=(), images=():
+                        seen.update(url=url, images=images) or dict(FAKE_RECIPE))
+    assert client.post("/api/recipes/import", json={"images": ["QUJD"]}).status_code == 200
+    assert seen == {"url": None, "images": ["QUJD"]}
+    assert client.post("/api/recipes/import", json={"images": ["x"] * 5}).status_code == 422
+    assert client.post("/api/recipes/import", json={}).json()["detail"] == "Link, Beschreibungstext oder Foto nötig"
+
+
+def test_jobs_survive_a_restart(client, monkeypatch):
+    monkeypatch.setattr(importer, "import_one", lambda *a, **k: dict(FAKE_RECIPE))
+    done = client.post("/api/imports", json={"caption": "Text"}).json()
+    main.import_jobs.join()
+    stuck = main.import_jobs.create("https://example.com/haengt")  # still running when the add-on stopped
+    main.init_db()  # next start
+    jobs = {j["id"]: j for j in client.get("/api/imports").json()}
+    assert jobs[done["id"]]["status"] == "done" and jobs[done["id"]]["title"] == "Suppe"
+    assert jobs[stuck]["status"] == "failed" and "neu gestartet" in jobs[stuck]["error"]
+
+
+def test_shared_links_run_as_jobs(client, monkeypatch):
+    monkeypatch.setattr(importer, "import_one", lambda *a, **k: dict(FAKE_RECIPE))
+    assert main.import_jobs.run_shared("https://example.com/geteilt")["title"] == "Suppe"
+    [job] = client.get("/api/imports").json()
+    assert (job["source"], job["status"], job["url"]) == ("share", "done", "https://example.com/geteilt")
+
+    def fail(*a, **k):
+        raise RuntimeError("kaputt")
+    monkeypatch.setattr(importer, "import_one", fail)
+    with pytest.raises(main.RecipeImportError, match="kaputt"):
+        main.import_jobs.run_shared("https://example.com/x")
+
+
+def test_only_the_last_finished_jobs_are_kept(client, monkeypatch):
+    monkeypatch.setattr(main.ImportJobs, "MAX_KEPT", 2)
+    for n in range(4):
+        jid = main.import_jobs.create(f"https://example.com/{n}")
+        main.q("UPDATE import_jobs SET status='failed' WHERE id=?", jid)
+    main.import_jobs.create("https://example.com/neu")
+    assert [j["url"][-3:] for j in client.get("/api/imports").json()] == ["neu", "m/3", "m/2"]
+
+
+def test_meal_slots_order_a_day(client, make_recipe):
+    a, b, c = make_recipe("Abendessen"), make_recipe("Ohne"), make_recipe("Frühstück")
+    day = TODAY.isoformat()
+    client.post("/api/plan", json={"day": day, "recipe_id": a, "meal": "Abend"})
+    pid = client.post("/api/plan", json={"day": day, "recipe_id": b}).json()["id"]
+    client.post("/api/plan", json={"day": day, "recipe_id": c, "meal": "Frühstück"})
+    assert [(e["title"], e["meal"]) for e in plan_entries(client)] == [
+        ("Frühstück", "Frühstück"), ("Abendessen", "Abend"), ("Ohne", None)]
+    client.put(f"/api/plan/{pid}", json={"meal": "Mittag"})
+    assert [e["title"] for e in plan_entries(client)] == ["Frühstück", "Ohne", "Abendessen"]
+    client.put(f"/api/plan/{pid}", json={"servings": 3})  # meal kept
+    assert plan_entries(client)[1]["meal"] == "Mittag"
+    client.put(f"/api/plan/{pid}", json={"meal": ""})
+    assert plan_entries(client)[2]["meal"] is None
+    assert client.post("/api/plan", json={"day": day, "recipe_id": a, "meal": "Mitternacht"}).status_code == 422
+
+
+def test_suggestions_page_and_filter_by_tag(client):
+    ids = [client.post("/api/recipes", json={**manual(title=f"R{n}"), "tags": ["schnell"] if n % 2 else []}).json()["id"]
+           for n in range(5)]
+    start = TODAY.isoformat()
+    first = [r["title"] for r in client.get(f"/api/plan/suggestions?start={start}&limit=2").json()]
+    second = [r["title"] for r in client.get(f"/api/plan/suggestions?start={start}&limit=2&offset=2").json()]
+    assert first == ["R4", "R3"] and second == ["R2", "R1"]
+    assert [r["title"] for r in client.get(f"/api/plan/suggestions?start={start}&tag=SCHNELL").json()] == ["R3", "R1"]
+    assert len(ids) == 5
+
+
+def test_recipe_notes(client, make_recipe):
+    rid = make_recipe()
+    assert client.put(f"/api/recipes/{rid}/notes", json={"notes": " Weniger Salz "}).json() == {"id": rid, "notes": "Weniger Salz"}
+    assert client.get(f"/api/recipes/{rid}").json()["notes"] == "Weniger Salz"
+    rec = client.get(f"/api/recipes/{rid}").json()
+    client.put(f"/api/recipes/{rid}", json={k: rec[k] for k in ("title", "servings", "collection", "ingredients", "steps")})
+    assert client.get(f"/api/recipes/{rid}").json()["notes"] == "Weniger Salz"  # the editor leaves them alone
+    assert client.get("/api/backup").json()["recipes"][0]["notes"] == "Weniger Salz"
+    client.put(f"/api/recipes/{rid}/notes", json={"notes": ""})
+    assert client.get(f"/api/recipes/{rid}").json()["notes"] is None
+    assert client.put("/api/recipes/999/notes", json={"notes": "x"}).status_code == 404
+
+
+def test_frequent_manual_items(client):
+    for name in ["Kaffee", "kaffee", "Milch", "Milch", "Milch", "Zahnpasta"]:
+        client.post("/api/shopping", json={"name": name})
+    client.delete("/api/shopping")
+    assert client.get("/api/shopping").json()["frequent"] == ["Milch", "kaffee"]  # used twice or more, latest spelling
+    client.post("/api/shopping", json={"name": "Milch"})
+    assert client.get("/api/shopping").json()["frequent"] == ["kaffee"]  # already on the list
+
+
+def test_missing_picture_files_are_forgotten(client, make_recipe, tmp_path):
+    gone, kept = make_recipe("Weg"), make_recipe("Da")
+    (tmp_path / f"{kept}.jpg").write_bytes(b"\xff\xd8\xff")
+    main.q("UPDATE recipes SET thumbnail='thumbs/' || id || '.jpg?v=1'")
+    main.init_db()
+    assert {r["title"]: r["thumbnail"] for r in client.get("/api/recipes").json()} == {"Weg": None, "Da": f"thumbs/{kept}.jpg?v=1"}
+    assert gone
+
+
+def test_startup_logs_the_instagram_login(monkeypatch, caplog):
+    caplog.set_level("INFO")
+    main.log_instagram_login()
+    monkeypatch.setattr(main, "OPTS", {"instagram_cookies": "/nicht/da.txt"})
+    main.log_instagram_login()
+    assert "Instagram login: none" in caplog.text and "not usable: Cookie-Datei /nicht/da.txt nicht gefunden" in caplog.text

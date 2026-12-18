@@ -3,6 +3,7 @@ import json
 import logging
 import mimetypes
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -30,7 +31,7 @@ if OPTS.get("anthropic_api_key"):
     os.environ["ANTHROPIC_API_KEY"] = OPTS["anthropic_api_key"]
 if OPTS.get("model"):
     os.environ["ANTHROPIC_MODEL"] = OPTS["model"]
-from app import importer, share, similar, todo_sync, updater  # noqa: E402
+from app import ha_sensors, importer, share, similar, todo_sync, updater  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
@@ -107,6 +108,11 @@ SCHEMA = (
     "CREATE TABLE IF NOT EXISTS todo_sync(name TEXT PRIMARY KEY, checked INTEGER NOT NULL)",
     # Pantry staples ("Habe ich immer da"), key = casefolded name (decision 0027).
     "CREATE TABLE IF NOT EXISTS pantry(key TEXT PRIMARY KEY, name TEXT NOT NULL)",
+    # Imports in the background (decisions 0026, 0030); kept across restarts.
+    "CREATE TABLE IF NOT EXISTS import_jobs(id INTEGER PRIMARY KEY, url TEXT, source TEXT NOT NULL DEFAULT 'app', "
+    "status TEXT NOT NULL, recipe_id INTEGER, title TEXT, error TEXT, warnings TEXT)",
+    # Items added by hand, counted, for the "Häufig" suggestions on the shopping list; key = casefolded name.
+    "CREATE TABLE IF NOT EXISTS manual_history(key TEXT PRIMARY KEY, name TEXT NOT NULL, count INTEGER NOT NULL)",
 )
 
 
@@ -114,6 +120,41 @@ def ensure_column(c, table, column, ddl):
     """Add a column to an existing table if it is missing (idempotent, for migrations)."""
     if column not in {r["name"] for r in run(c, f"PRAGMA table_info({table})")}:
         run(c, f"ALTER TABLE {table} ADD COLUMN {ddl}")
+
+
+# Preparation hints that imports before 0.20.0 put into the variant note (migration 10). Only
+# clear cases: "gemahlen" or "getrocknet" are kinds of product, not preparation.
+PREP_PHRASES = (
+    "gewürfelt", "gehackt", "geschnitten", "gerieben", "geschält", "gepresst", "zerdrückt", "zerlassen",
+    "geschmolzen", "halbiert", "geviertelt", "entkernt", "abgetropft", "zimmerwarm", "lauwarm", "nach belieben",
+    "nach geschmack", "zum garnieren", "zum bestreuen", "zum braten", "zum anbraten", "zum servieren",
+    "in scheiben", "in streifen", "in würfeln", "in ringen", "in stücken",
+)
+
+
+def split_prep(note):
+    """(note, prep) from an old combined note: comma-separated parts that are preparation hints move to prep."""
+    parts = [p.strip() for p in (note or "").split(",") if p.strip()]
+    prep = [p for p in parts if any(w in p.casefold() for w in PREP_PHRASES)]
+    keep = [p for p in parts if p not in prep]
+    return ", ".join(keep) or None, ", ".join(prep) or None
+
+
+def move_prep_hints(c):
+    for r in run(c, "SELECT id, ingredients FROM recipes"):
+        ings, changed = json.loads(r["ingredients"]), False
+        for i in ings:
+            if i.get("prep") or not i.get("note"):
+                continue
+            note, prep = split_prep(i["note"])
+            if prep:
+                i["note"], i["prep"], changed = note, prep, True
+        if changed:
+            run(c, "UPDATE recipes SET ingredients=? WHERE id=?", json.dumps(ings, ensure_ascii=False), r["id"])
+    for s in run(c, "SELECT id, note FROM shopping WHERE note IS NOT NULL AND manual=0"):  # the list's copy
+        note, prep = split_prep(s["note"])
+        if prep:
+            run(c, "UPDATE shopping SET note=? WHERE id=?", note, s["id"])
 
 
 # --- Migrations (decision 0025) ------------------------------------------------------------
@@ -136,6 +177,11 @@ MIGRATIONS = (
     ("shopping_recipes.excluded", lambda c: ensure_column(c, "shopping_recipes", "excluded", "excluded TEXT")),
     # Tags besides the one collection: JSON list of names.
     ("recipes.tags", lambda c: ensure_column(c, "recipes", "tags", "tags TEXT")),
+    # Frühstück / Mittag / Abend, NULL = no slot (decision 0030).
+    ("plan.meal", lambda c: ensure_column(c, "plan", "meal", "meal TEXT")),
+    # The household's own notes on a recipe ("next time less salt").
+    ("recipes.notes", lambda c: ensure_column(c, "recipes", "notes", "notes TEXT")),
+    ("ingredients: preparation hints out of the note", move_prep_hints),
 )
 
 
@@ -179,6 +225,13 @@ def init_db():
             run(c, stmt)
     migrate()
     with tx() as c:
+        # Jobs still running belonged to the previous start: they won't finish anymore.
+        run(c, "UPDATE import_jobs SET status='failed', error=? WHERE status='running'",
+            "Abgebrochen: Das Add-on wurde während des Imports neu gestartet. Bitte noch einmal importieren.")
+        # Pictures whose file is gone (deleted by hand, restored backup without thumbs/) show as broken images.
+        for r in run(c, "SELECT id, thumbnail FROM recipes WHERE thumbnail LIKE 'thumbs/%'"):
+            if not os.path.isfile(os.path.join(THUMBS, r["thumbnail"].split("?")[0].removeprefix("thumbs/"))):
+                run(c, "UPDATE recipes SET thumbnail=NULL WHERE id=?", r["id"])
         # Register the default and every collection name already used by recipes (oldest first).
         run(c, "INSERT OR IGNORE INTO collections(name) VALUES(?)", DEFAULT_COLLECTION)
         run(c, "INSERT OR IGNORE INTO collections(name) SELECT collection FROM recipes "
@@ -203,6 +256,8 @@ class ImportIn(BaseModel):
     caption: str | None = None
     collection: str = "Unsortiert"
     force: bool = False  # import even if the link is already saved
+    # Photos/screenshots of a recipe as base64 JPEGs (the frontend scales them down).
+    images: list[Annotated[str, StringConstraints(max_length=4_000_000)]] | None = Field(None, max_length=importer.MAX_IMAGES)
 
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
@@ -270,6 +325,9 @@ class RecipeIn(BaseModel):
         return v
 
 
+MEALS = ("Frühstück", "Mittag", "Abend")  # optional slot of a plan entry, in day order
+
+
 class PlanIn(BaseModel):
     """One day, or several days. meal_prep: cook once on the first day for all of them; the
     other days eat the leftovers (decision 0028). servings are per day."""
@@ -278,12 +336,14 @@ class PlanIn(BaseModel):
     recipe_id: int
     servings: int | None = Field(None, ge=1, le=100)
     meal_prep: bool = False
+    meal: Literal[MEALS] | None = None
     leftover_of: int | None = None  # one day only: eats the leftovers of this entry (undo of a delete)
 
 
 class PlanMoveIn(BaseModel):
     day: date | None = None
     servings: int | None = Field(None, ge=1, le=100)
+    meal: Literal[(*MEALS, "")] | None = None  # "" removes the slot, None keeps it
 
 
 class PlanCopyIn(BaseModel):
@@ -353,6 +413,7 @@ class TodoStore:
             if any(r["name"].strip().lower() == name.strip().lower() for r in run(c, "SELECT name FROM shopping WHERE cleared=0")):
                 return
             run(c, "INSERT INTO shopping(name,category,manual) VALUES(?,?,1)", name.strip(), "Sonstiges")
+            remember_manual(c, name.strip())
 
     @staticmethod
     def last():
@@ -367,24 +428,47 @@ class TodoStore:
 
 
 todo = None  # todo_sync.TodoSync while syncing with an HA to-do list
+sensors = None  # ha_sensors.PlanSensors while publishing the plan to HA
+
+
+def log_instagram_login():
+    """One line at startup, so the add-on log shows whether imports use a login."""
+    cookies, note = instagram_login(OPTS)
+    log = logging.getLogger("meal_planner.instagram")
+    if note:
+        log.warning("Instagram login not usable: %s", note)
+    elif cookies:
+        log.info("Instagram login: %s", "session ID" if cookies == SESSION_COOKIES else f"cookie file {cookies}")
+    else:
+        log.info("Instagram login: none (imports work without one until Instagram asks for a login)")
+
+
+def plan_of_day(day):
+    """The meals of one day for the HA sensors."""
+    return [{"title": r["title"], "meal": r["meal"], "servings": r["servings"], "leftover": bool(r["leftover_of"])}
+            for r in get_plan(day, 1)]
 
 
 @asynccontextmanager
 async def lifespan(_app):
     """Inside HA (Supervisor token present): import links shared to HA from the Companion app,
     keep yt-dlp current (unless switched off) and sync with an HA to-do list (if configured)."""
-    global todo
+    global todo, sensors
     tasks = []
+    log_instagram_login()
     if token := os.environ.get("SUPERVISOR_TOKEN"):
         from websockets.asyncio.client import connect
-        tasks.append(asyncio.create_task(share.ShareListener(token, import_and_store, connect).run()))
+        tasks.append(asyncio.create_task(share.ShareListener(token, import_jobs.run_shared, connect).run()))
+        if OPTS.get("plan_sensors", True):
+            sensors = ha_sensors.PlanSensors(token, plan_of_day)
+            tasks.append(asyncio.create_task(sensors.run()))
         if OPTS.get("update_ytdlp", True):
             tasks.append(asyncio.create_task(updater.keep_ytdlp_current()))
         if entity := (OPTS.get("todo_entity") or "").strip():
             todo = todo_sync.TodoSync(todo_sync.HaTodo(token, entity), TodoStore)
             tasks.append(asyncio.create_task(todo.run()))
     yield
-    todo = None
+    todo = sensors = None
     for t in tasks:
         t.cancel()
 
@@ -399,8 +483,11 @@ async def revalidate_static(request: Request, call_next):
     response = await call_next(request)
     if not request.url.path.startswith("/api/"):
         response.headers.setdefault("Cache-Control", "no-cache")
-    elif todo and request.method != "GET" and response.status_code < 400:
-        todo.changed()  # any change may touch the shopping list: sync it to HA now, not in 15 s
+    elif request.method != "GET" and response.status_code < 400:
+        if todo:
+            todo.changed()  # any change may touch the shopping list: sync it to HA now, not in 15 s
+        if sensors and request.url.path.startswith(("/api/plan", "/api/recipes")):
+            sensors.changed()
     return response
 
 # German labels for validation errors; FastAPI's default messages are English.
@@ -411,7 +498,7 @@ FIELD_LABELS = {
     "start": "Start", "end": "Ende", "days": "Tage", "checked": "Abgehakt", "url": "Link", "caption": "Text",
     "names": "Zutaten", "target": "Neuer Name", "rating": "Bewertung", "prep": "Zubereitungshinweis",
     "tags": "Schlagwörter", "force": "Trotzdem importieren", "meal_prep": "Meal Prep",
-    "source": "Quellwoche", "leftover_of": "Kochtag", "excluded": "Weggelassene Zutaten", "have": "Vorrat", "recipes": "Rezepte",
+    "source": "Quellwoche", "leftover_of": "Kochtag", "images": "Bilder", "meal": "Mahlzeit", "notes": "Notizen", "excluded": "Weggelassene Zutaten", "have": "Vorrat", "recipes": "Rezepte",
     "format": "Format",
 }
 
@@ -500,11 +587,12 @@ def find_duplicate(url):
                  if importer.normalize_url(r["source_url"]) == key), None)
 
 
-def import_and_store(url, caption=None, collection=DEFAULT_COLLECTION):
-    """Import a link or pasted text and save the recipe; used by the import dialog and the share listener."""
+def import_and_store(url, caption=None, collection=DEFAULT_COLLECTION, images=None):
+    """Import a link, pasted text or images and save the recipe; used by the import dialog and the share listener."""
     try:
         cookies, note = instagram_login(OPTS)
-        r = importer.import_one(url, caption, cookies, cookie_note=note, known_names=known_ingredient_names())
+        r = importer.import_one(url, caption, cookies, cookie_note=note, known_names=known_ingredient_names(),
+                                **({"images": images} if images else {}))
     except Exception as e:  # any fetch/LLM failure; importer messages are German
         raise RecipeImportError(str(e)) from e
     with tx() as c:
@@ -526,8 +614,8 @@ def import_and_store(url, caption=None, collection=DEFAULT_COLLECTION):
 
 
 def check_import(b: ImportIn):
-    if not (b.url or b.caption):
-        raise HTTPException(400, "Link oder Beschreibungstext nötig")
+    if not (b.url or b.caption or b.images):
+        raise HTTPException(400, "Link, Beschreibungstext oder Foto nötig")
     if b.url and not b.force and (dup := find_duplicate(b.url)):
         raise HTTPException(409, f"Dieser Link ist schon als „{dup['title']}“ gespeichert.")
 
@@ -537,56 +625,72 @@ def import_recipe(b: ImportIn):
     """Synchronous import (waits for the result); the UI uses the background jobs below."""
     check_import(b)
     try:
-        return import_and_store(b.url, b.caption, b.collection)
+        return import_and_store(b.url, b.caption, b.collection, b.images)
     except RecipeImportError as e:
         raise HTTPException(422, str(e))
 
 
 class ImportJobs:
-    """Imports running in the background (decision 0026): the dialog closes at once and the UI
-    polls GET api/imports. Kept in memory only; finished jobs stay until dismissed or MAX_KEPT."""
+    """Imports running in the background (decisions 0026, 0030): the dialog closes at once and the
+    UI polls GET api/imports. Stored in import_jobs, so a restart doesn't lose finished results
+    (running ones are marked failed at startup); finished jobs stay until dismissed or MAX_KEPT.
+    Links shared from the Companion app run as jobs too (source "share")."""
     MAX_KEPT = 20
 
     def __init__(self):
-        self.lock = threading.Lock()
-        self.jobs = {}
         self.threads = []
-        self.next_id = 1
+
+    def create(self, url, source="app"):
+        with tx() as c:
+            jid = run(c, "INSERT INTO import_jobs(url,source,status) VALUES(?,?,'running')", url, source)
+            run(c, "DELETE FROM import_jobs WHERE status<>'running' AND id NOT IN "
+                   "(SELECT id FROM import_jobs WHERE status<>'running' ORDER BY id DESC LIMIT ?)", self.MAX_KEPT)
+        return jid
+
+    def finish(self, jid, do_import):
+        """Run the import and record its outcome; returns the result or raises RecipeImportError."""
+        try:
+            r = do_import()
+        except Exception as e:
+            if not isinstance(e, RecipeImportError):
+                logging.getLogger("meal_planner.import").exception("import failed")
+                e = RecipeImportError(f"Unerwarteter Fehler: {e}")
+            q("UPDATE import_jobs SET status='failed', error=? WHERE id=?", str(e), jid)
+            raise e from None
+        q("UPDATE import_jobs SET status='done', recipe_id=?, title=?, warnings=? WHERE id=?",
+          r["id"], r["title"], json.dumps(r["warnings"], ensure_ascii=False), jid)
+        return r
 
     def start(self, b: ImportIn):
-        with self.lock:
-            job = {"id": self.next_id, "url": b.url, "status": "running", "recipe_id": None,
-                   "title": None, "error": None, "warnings": []}
-            self.jobs[job["id"]] = job
-            self.next_id += 1
-            finished = [j for j in self.jobs.values() if j["status"] != "running"]
-            for old in finished[: max(0, len(finished) - self.MAX_KEPT)]:
-                del self.jobs[old["id"]]
-        t = threading.Thread(target=self.work, args=(job, b), daemon=True)
+        jid = self.create(b.url)
+
+        def work():
+            try:
+                self.finish(jid, lambda: import_and_store(b.url, b.caption, b.collection, b.images))
+            except RecipeImportError:
+                pass  # recorded in the job
+        t = threading.Thread(target=work, daemon=True)
         self.threads.append(t)
         t.start()
-        return dict(job)
+        return self.get(jid)
 
-    def work(self, job, b):
-        try:
-            r = import_and_store(b.url, b.caption, b.collection)
-            update = {"status": "done", "recipe_id": r["id"], "title": r["title"], "warnings": r["warnings"]}
-        except RecipeImportError as e:
-            update = {"status": "failed", "error": str(e)}
-        except Exception as e:  # never leave a job running forever
-            logging.getLogger("meal_planner.import").exception("import failed")
-            update = {"status": "failed", "error": f"Unerwarteter Fehler: {e}"}
-        with self.lock:
-            job.update(update)
+    def run_shared(self, url):
+        """For the share listener (runs in a worker thread): import now, visible as a job."""
+        return self.finish(self.create(url, "share"), lambda: import_and_store(url))
+
+    @staticmethod
+    def parse(j):
+        j["warnings"] = json.loads(j["warnings"] or "[]")
+        return j
+
+    def get(self, jid):
+        return self.parse(q("SELECT * FROM import_jobs WHERE id=?", jid)[0])
 
     def list(self):
-        with self.lock:
-            return [dict(j) for j in sorted(self.jobs.values(), key=lambda j: -j["id"])]
+        return [self.parse(j) for j in q("SELECT * FROM import_jobs ORDER BY id DESC")]
 
     def dismiss(self, jid):
-        with self.lock:
-            if self.jobs.get(jid, {}).get("status") != "running":
-                self.jobs.pop(jid, None)
+        q("DELETE FROM import_jobs WHERE id=? AND status<>'running'", jid)
 
     def join(self):
         """Wait for all started jobs (tests)."""
@@ -620,6 +724,19 @@ def recipe(rid: int):
     if not r:
         raise HTTPException(404, "Rezept nicht gefunden")
     return parse_recipe(r[0])
+
+
+class NotesIn(BaseModel):
+    notes: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] = ""
+
+
+@app.put("/api/recipes/{rid}/notes")
+def set_notes(rid: int, b: NotesIn):
+    """The household's own notes ("nächstes Mal weniger Salz"); kept apart from the editor like the rating."""
+    with tx() as c:
+        if not c.execute("UPDATE recipes SET notes=? WHERE id=?", (b.notes or None, rid)).rowcount:
+            raise HTTPException(404, "Rezept nicht gefunden")
+    return {"id": rid, "notes": b.notes or None}
 
 
 class RatingIn(BaseModel):
@@ -827,17 +944,21 @@ def get_plan(start: date, days: Annotated[int, Query(ge=1, le=62)] = 7):
     leftover_of/leftover_day: the entry eats the leftovers of that (cook day) entry."""
     end = start + timedelta(days=days)
     return q(
-        "SELECT p.id,p.day,p.servings,p.recipe_id,p.leftover_of,lp.day leftover_day,r.title,r.thumbnail,s.id list_id "
+        "SELECT p.id,p.day,p.servings,p.recipe_id,p.meal,p.leftover_of,lp.day leftover_day,r.title,r.thumbnail,s.id list_id "
         "FROM plan p JOIN recipes r ON r.id=p.recipe_id LEFT JOIN shopping_recipes s ON s.plan_id=p.id "
         "LEFT JOIN plan lp ON lp.id=p.leftover_of "
-        "WHERE p.day>=? AND p.day<? ORDER BY p.day,p.id",
+        "WHERE p.day>=? AND p.day<? ORDER BY p.day, " + MEAL_ORDER + ", p.id",
         start.isoformat(), end.isoformat(),
     )
 
 
-def insert_plan(c, day, recipe_id, servings, leftover_of=None):
-    return run(c, "INSERT INTO plan(day,recipe_id,servings,leftover_of) VALUES(?,?,?,?)",
-               day.isoformat() if isinstance(day, date) else day, recipe_id, servings, leftover_of)
+# Within a day: Frühstück, Mittag, Abend, then entries without a slot.
+MEAL_ORDER = "CASE p.meal " + " ".join(f"WHEN '{m}' THEN {n}" for n, m in enumerate(MEALS)) + f" ELSE {len(MEALS)} END"
+
+
+def insert_plan(c, day, recipe_id, servings, leftover_of=None, meal=None):
+    return run(c, "INSERT INTO plan(day,recipe_id,servings,leftover_of,meal) VALUES(?,?,?,?,?)",
+               day.isoformat() if isinstance(day, date) else day, recipe_id, servings, leftover_of, meal)
 
 
 @app.post("/api/plan")
@@ -855,23 +976,25 @@ def add_plan(b: PlanIn):
         if b.leftover_of is not None:
             if len(days) > 1 or not run(c, "SELECT id FROM plan WHERE id=? AND leftover_of IS NULL", b.leftover_of):
                 raise HTTPException(400, "Kochtag für die Reste nicht gefunden")
-            return {"id": (pid := insert_plan(c, days[0], b.recipe_id, per_day, b.leftover_of)), "ids": [pid]}
+            return {"id": (pid := insert_plan(c, days[0], b.recipe_id, per_day, b.leftover_of, b.meal)), "ids": [pid]}
         if b.meal_prep and len(days) > 1:
-            cook = insert_plan(c, days[0], b.recipe_id, per_day * len(days))
-            ids = [cook] + [insert_plan(c, d, b.recipe_id, per_day, cook) for d in days[1:]]
+            cook = insert_plan(c, days[0], b.recipe_id, per_day * len(days), meal=b.meal)
+            ids = [cook] + [insert_plan(c, d, b.recipe_id, per_day, cook, b.meal) for d in days[1:]]
         else:
-            ids = [insert_plan(c, d, b.recipe_id, per_day) for d in days]
+            ids = [insert_plan(c, d, b.recipe_id, per_day, meal=b.meal) for d in days]
     return {"id": ids[0], "ids": ids}
 
 
 @app.get("/api/plan/suggestions")
 def plan_suggestions(start: date, days: Annotated[int, Query(ge=1, le=31)] = 7,
-                     limit: Annotated[int, Query(ge=1, le=30)] = 6):
+                     limit: Annotated[int, Query(ge=1, le=30)] = 6, offset: Annotated[int, Query(ge=0)] = 0,
+                     tag: str | None = None):
     """"Was kochen wir?": well rated recipes not cooked for a while (decision 0028). Recipes planned in
-    the range or cooked in the last RECENT_DAYS are left out; unrated counts as 3 stars."""
+    the range or cooked in the last RECENT_DAYS are left out; unrated counts as 3 stars. offset pages
+    through the ranking ("Andere Vorschläge"), tag keeps recipes with that tag (decision 0030)."""
     today = date.today()
     rows = q(
-        "SELECT r.id,r.title,r.thumbnail,r.rating,r.collection,r.servings,"
+        "SELECT r.id,r.title,r.thumbnail,r.rating,r.collection,r.servings,r.tags,"
         "(SELECT MAX(p.day) FROM plan p WHERE p.recipe_id=r.id AND p.day<=?) last_cooked,"
         "EXISTS(SELECT 1 FROM plan p WHERE p.recipe_id=r.id AND p.day>=? AND p.day<?) planned FROM recipes r",
         today.isoformat(), start.isoformat(), (start + timedelta(days=days)).isoformat())
@@ -882,8 +1005,10 @@ def plan_suggestions(start: date, days: Annotated[int, Query(ge=1, le=31)] = 7,
 
     fresh = [r for r in rows if not r["planned"] and not (
         r["last_cooked"] and (today - date.fromisoformat(r["last_cooked"])).days < RECENT_DAYS)]
+    if tag:
+        fresh = [r for r in fresh if tag.casefold() in (t.casefold() for t in json.loads(r["tags"] or "[]"))]
     fresh.sort(key=lambda r: (-score(r), -r["id"]))
-    return [{k: v for k, v in r.items() if k != "planned"} for r in fresh[:limit]]
+    return [{k: v for k, v in r.items() if k not in ("planned", "tags")} for r in fresh[offset:offset + limit]]
 
 
 RECENT_DAYS = 14
@@ -897,12 +1022,12 @@ def copy_plan(b: PlanCopyIn):
     if not shift:
         raise HTTPException(400, "Quell- und Zielwoche sind gleich")
     with tx() as c:
-        rows = run(c, "SELECT id,day,recipe_id,servings,leftover_of FROM plan WHERE day>=? AND day<? ORDER BY day,id",
+        rows = run(c, "SELECT id,day,recipe_id,servings,leftover_of,meal FROM plan WHERE day>=? AND day<? ORDER BY day,id",
                    b.source.isoformat(), (b.source + timedelta(days=b.days)).isoformat())
         new_ids = {}
         for r in rows:  # cook days come before their leftovers
             new_ids[r["id"]] = insert_plan(c, date.fromisoformat(r["day"]) + shift, r["recipe_id"], r["servings"],
-                                           new_ids.get(r["leftover_of"]))
+                                           new_ids.get(r["leftover_of"]), r["meal"])
     return {"added": len(rows), "ids": list(new_ids.values())}  # ids: for undo
 
 
@@ -916,6 +1041,8 @@ def update_plan(pid: int, b: PlanMoveIn):
             run(c, "UPDATE plan SET day=? WHERE id=?", b.day.isoformat(), pid)
         if b.servings:
             run(c, "UPDATE plan SET servings=? WHERE id=?", b.servings, pid)
+        if b.meal is not None:
+            run(c, "UPDATE plan SET meal=? WHERE id=?", b.meal or None, pid)
     return {"ok": True}
 
 
@@ -998,7 +1125,8 @@ def rebuild_list(c):
 @app.get("/api/shopping")
 def shopping():
     """Recipes on the list plus visible items (categories in store-walk order, not alphabetical).
-    pantry: pantry staples the list recipes need but that were left off, as a reminder to check them."""
+    pantry: pantry staples the list recipes need but that were left off, as a reminder to check them.
+    frequent: items often added by hand that aren't on the list (decision 0030)."""
     with tx() as c:
         recipes_on_list = run(
             c,
@@ -1008,13 +1136,16 @@ def shopping():
         )
         items = run(c, "SELECT id,name,amount,unit,category,note,checked,manual FROM shopping WHERE cleared=0")
         staples = pantry_names(c)
+        history = run(c, "SELECT key,name FROM manual_history WHERE count>=? ORDER BY count DESC, name", FREQUENT_MIN)
+    on_list = {i["name"].strip().casefold() for i in items}
+    frequent = [h["name"] for h in history if h["key"] not in on_list][:FREQUENT_LIMIT]
     items.sort(key=lambda i: (i["checked"], CAT_ORDER.get(i["category"], len(CAT_ORDER)), i["name"].lower()))
     reminder = {}
     for r in recipes_on_list:
         r["excluded"] = json.loads(r["excluded"] or "[]")
         reminder.update((k, staples[k]) for k in r["excluded"] if k in staples)
     return {"recipes": recipes_on_list, "items": items,
-            "pantry": sorted(reminder.values(), key=str.casefold)}
+            "pantry": sorted(reminder.values(), key=str.casefold), "frequent": frequent}
 
 
 def pantry_names(c):
@@ -1124,7 +1255,19 @@ def add_item(b: ItemIn):
     name = b.name.strip()
     if not name:
         raise HTTPException(400, "Name fehlt")
-    return {"id": q("INSERT INTO shopping(name,category,manual) VALUES(?,?,1)", name, "Sonstiges")}
+    with tx() as c:
+        remember_manual(c, name)
+        return {"id": run(c, "INSERT INTO shopping(name,category,manual) VALUES(?,?,1)", name, "Sonstiges")}
+
+
+def remember_manual(c, name):
+    """Count an item added by hand, for the "Häufig" suggestions."""
+    run(c, "INSERT INTO manual_history(key,name,count) VALUES(?,?,1) "
+           "ON CONFLICT(key) DO UPDATE SET count=count+1, name=excluded.name", name.casefold(), name)
+
+
+FREQUENT_MIN = 2  # added at least this often to count as a regular item
+FREQUENT_LIMIT = 8
 
 
 @app.delete("/api/shopping/checked")
@@ -1170,6 +1313,7 @@ BACKUP_FORMAT = "essensplaner"
 
 class BackupRecipe(RecipeIn):
     rating: int | None = Field(None, ge=1, le=5)
+    notes: Annotated[str, StringConstraints(max_length=2000)] | None = None
     photo: str | None = None  # base64 JPEG of an own or downloaded picture
 
 
@@ -1192,7 +1336,7 @@ def export_backup():
             with open(path, "rb") as f:
                 photo = base64.b64encode(f.read()).decode()
         recipes_out.append({k: r[k] for k in ("title", "servings", "collection", "source_url", "ingredients",
-                                               "steps", "tags", "rating")} | {"photo": photo})
+                                               "steps", "tags", "rating", "notes")} | {"photo": photo})
     data = {"format": BACKUP_FORMAT, "version": 1, "exported": date.today().isoformat(),
             "collections": [c["name"] for c in q("SELECT name FROM collections ORDER BY id")],
             "pantry": pantry(), "recipes": recipes_out}
@@ -1220,9 +1364,9 @@ def import_backup(b: BackupIn):
                 skipped += 1
                 continue
             existing.add(key)
-            rid = run(c, "INSERT INTO recipes(title,servings,collection,source_url,ingredients,steps,tags,rating) "
-                         "VALUES(?,?,?,?,?,?,?,?)", *recipe_values(r, ensure_collection(c, r.collection)),
-                      json.dumps(r.tags or [], ensure_ascii=False), r.rating)
+            rid = run(c, "INSERT INTO recipes(title,servings,collection,source_url,ingredients,steps,tags,rating,notes) "
+                         "VALUES(?,?,?,?,?,?,?,?,?)", *recipe_values(r, ensure_collection(c, r.collection)),
+                      json.dumps(r.tags or [], ensure_ascii=False), r.rating, r.notes or None)
             if r.photo:
                 photos.append((rid, r.photo))
             added += 1

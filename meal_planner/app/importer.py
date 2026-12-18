@@ -33,10 +33,13 @@ MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5-5")
 
 # Shopping categories in store-walk order; the shopping list is sorted by this.
 # User-facing, therefore German.
+# In the order of a typical German supermarket walk (the shopping list sorts by it): fresh
+# produce and bakery at the entrance, dry goods and drinks in the middle, chilled goods near
+# the checkout, frozen last so it stays cold.
 CATEGORIES = [
-    "Obst & Gemüse", "Milch, Käse & Eier", "Fleisch & Fisch", "Brot & Backwaren",
-    "Nudeln, Reis & Getreide", "Konserven & Vorräte", "Gewürze, Öle & Soßen",
-    "Tiefkühl", "Getränke", "Sonstiges",
+    "Obst & Gemüse", "Brot & Backwaren", "Nudeln, Reis & Getreide", "Konserven & Vorräte",
+    "Gewürze, Öle & Soßen", "Getränke", "Fleisch & Fisch", "Milch, Käse & Eier",
+    "Tiefkühl", "Sonstiges",
 ]
 UNITS = ["g", "kg", "ml", "l", "EL", "TL", "Stk.", "Prise", "Bund", "Dose", "Packung"]
 
@@ -302,9 +305,12 @@ def fetch_web(url):
 KNOWN_NAMES_LIMIT = 500  # most frequent names sent along; keeps the prompt small
 
 
-def extract_recipe(caption, author="", known_names=()):
-    """known_names: ingredient names already used in the app; the model reuses them for the same ingredient."""
+def extract_recipe(caption, author="", known_names=(), images=()):
+    """known_names: ingredient names already used in the app; the model reuses them for the same ingredient.
+    images: base64 JPEGs (photo of a cookbook page, screenshot), read together with the text."""
     import anthropic
+    content = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": data}} for data in images]
+    content.append({"type": "text", "text": prompt_text(caption, author, known_names, bool(images))})
     msg = anthropic.Anthropic().messages.create(
         model=MODEL,
         max_tokens=16000,  # room for thinking, which newer models do by default
@@ -312,7 +318,7 @@ def extract_recipe(caption, author="", known_names=()):
         tools=[RECIPE_TOOL],
         # Forcing the tool ({"type": "tool"}) is rejected by models that think; the prompt asks for the call instead.
         tool_choice={"type": "auto", "disable_parallel_tool_use": True},
-        messages=[{"role": "user", "content": prompt_text(caption, author, known_names)}],
+        messages=[{"role": "user", "content": content}],
     )
     if msg.stop_reason == "max_tokens":
         raise RuntimeError("Antwort des Modells abgeschnitten (Rezept zu lang)")
@@ -323,16 +329,29 @@ def extract_recipe(caption, author="", known_names=()):
     return tool.input
 
 
-def prompt_text(caption, author, known_names):
-    text = f"Quelle: {author or 'unbekannt'}\n\nText:\n{caption}"
+def prompt_text(caption, author, known_names, with_images=False):
+    if with_images:
+        text = "Das Rezept steht auf den Bildern (Foto einer Buchseite oder Screenshot)."
+        if caption and caption.strip():
+            text += f"\n\nZusätzlicher Text:\n{caption}"
+    else:
+        text = f"Quelle: {author or 'unbekannt'}\n\nText:\n{caption}"
     names = list(known_names)[:KNOWN_NAMES_LIMIT]
     if names:
         text += "\n\nBereits verwendete Zutatennamen:\n" + ", ".join(names)
     return text
 
 
-def import_one(url=None, caption=None, cookies=None, cookie_note=None, known_names=()):
-    if caption and caption.strip():
+MAX_IMAGES = 4
+
+
+def import_one(url=None, caption=None, cookies=None, cookie_note=None, known_names=(), images=()):
+    if images:
+        # Photos/screenshots: the model reads them; a link is only kept as source.
+        if len(images) > MAX_IMAGES:
+            raise RuntimeError(f"Höchstens {MAX_IMAGES} Bilder auf einmal")
+        meta = {"caption": caption or "", "author": "", "thumbnail": None, "method": "image"}
+    elif caption and caption.strip():
         # A pasted caption wins (typically the link fetch failed before).
         # The link is then only kept as source and, if possible, for the thumbnail.
         meta = {"caption": caption, "author": "", "thumbnail": None, "method": "text"}
@@ -347,7 +366,7 @@ def import_one(url=None, caption=None, cookies=None, cookie_note=None, known_nam
         meta = fetch_web(url)
     else:
         raise RuntimeError("Link oder Beschreibungstext nötig")
-    recipe = extract_recipe(meta["caption"], meta["author"], known_names)
+    recipe = extract_recipe(meta["caption"], meta["author"], known_names, **({"images": list(images)} if images else {}))
     recipe.update(source_url=url, thumbnail=meta["thumbnail"], fetch_method=meta["method"], warnings=[])
     if not recipe.get("recipe_found"):
         raise RuntimeError("kein Rezept im Text: " + (recipe.get("missing_reason") or "?"))

@@ -5,7 +5,7 @@ import { addDays, dayShort, html, iso, monday, thumb } from '../format.js';
 import { icon } from '../icons.js';
 import { checkDialog } from './check.js';
 import { cookedText, ratingStars } from './collections.js';
-import { planForm } from './recipe.js';
+import { mealSelect, planForm } from './recipe.js';
 
 const dayName = (d) => d.toLocaleDateString('de-DE', { weekday: 'long' });
 const dayDate = (d) => d.toLocaleDateString('de-DE', { day: 'numeric', month: 'numeric' });
@@ -33,7 +33,7 @@ const meal = (p) => html`
     ${thumb(p.thumbnail, p.title)}
     <div class="body">
       <b>${p.title}</b>
-      <small>${p.servings} Portionen${entries.some((e) => e.leftover_of === p.id) ? ' · Meal Prep' : ''}</small>
+      <small>${p.meal ? `${p.meal} · ` : ''}${p.servings} Portionen${entries.some((e) => e.leftover_of === p.id) ? ' · Meal Prep' : ''}</small>
       ${p.leftover_of ? html`<span class="chip leftover">${icon('leftovers')}Reste vom ${dayShort(p.leftover_day)}</span>` : cartChip(p)}
     </div>
     <button class="icon-btn" data-act="mealMenu" data-id="${p.id}"
@@ -108,6 +108,7 @@ on('mealMenu', (el) => {
       <label>Tag<select id="md">${days.map((d) => html`<option value="${iso(d)}" ${iso(d) === p.day ? html`selected` : ''}>${long(d)}</option>`)}</select></label>
       <label>Portionen<input id="mp" type="number" min="1" max="100" value="${p.servings}"></label>
     </div>
+    <label>Mahlzeit${mealSelect('mm', p.meal || '')}</label>
     <div class="actions">
       <button class="btn danger" data-act="deletePlan" data-id="${p.id}">${icon('delete')}Entfernen</button>
       <button class="btn secondary" data-act="closeDialog">Abbrechen</button>
@@ -118,7 +119,7 @@ on('mealMenu', (el) => {
 on('saveMeal', async (el) => {
   const p = byId(el.dataset.id);
   const day = $('#md').value;
-  await api('plan/' + p.id, 'PUT', { day, servings: +$('#mp').value || null });
+  await api('plan/' + p.id, 'PUT', { day, servings: +$('#mp').value || null, meal: $('#mm').value });
   closeDialog();
   await render();
   if (day !== p.day) toast(`„${p.title}“ verschoben auf ${long(fromIso(day))}`);
@@ -133,8 +134,8 @@ on('deletePlan', async (el) => {
   toast(`„${p.title}“ entfernt`, {
     action: 'Rückgängig',
     run: async () => {
-      const again = await api('plan', 'POST', { day: p.day, recipe_id: p.recipe_id, servings: p.servings, leftover_of: p.leftover_of })
-        .catch(() => api('plan', 'POST', { day: p.day, recipe_id: p.recipe_id, servings: p.servings })); // cook day gone meanwhile
+      const again = await api('plan', 'POST', { day: p.day, recipe_id: p.recipe_id, servings: p.servings, meal: p.meal, leftover_of: p.leftover_of })
+        .catch(() => api('plan', 'POST', { day: p.day, recipe_id: p.recipe_id, servings: p.servings, meal: p.meal })); // cook day gone meanwhile
       if (p.list_id) await api('shopping/recipes', 'POST', { plan_id: again.id });
       return render();
     },
@@ -183,26 +184,59 @@ on('copyWeek', async () => {
   });
 });
 
-// "Was kochen wir?": well rated recipes not cooked for a while, from the server.
-on('suggestMeals', async () => {
+// "Was kochen wir?": well rated recipes not cooked for a while, from the server. "Andere
+// Vorschläge" pages through the ranking (back to the start at its end); tag chips narrow it.
+const SUGGEST_LIMIT = 6;
+let suggest = { offset: 0, tag: null };
+
+async function suggestDialog() {
   const today = new Date();
   const start = iso(state.week) > iso(today) ? state.week : today;
-  const list = await api(`plan/suggestions?start=${iso(start)}`);
+  const query = (offset) => `plan/suggestions?start=${iso(start)}&limit=${SUGGEST_LIMIT}&offset=${offset}`
+    + (suggest.tag ? `&tag=${encodeURIComponent(suggest.tag)}` : '');
+  const [recipes, first] = await Promise.all([api('recipes'), api(query(suggest.offset))]);
+  let list = first;
+  if (!list.length && suggest.offset) { // past the end: start over
+    suggest.offset = 0;
+    list = await api(query(0));
+  }
+  const tags = [...new Map(recipes.flatMap((r) => r.tags).map((t) => [t.toLowerCase(), t])).values()]
+    .sort((a, b) => a.localeCompare(b, 'de'));
+  const more = list.length === SUGGEST_LIMIT || suggest.offset > 0;
   openDialog(html`
     <h3>Was kochen wir?</h3>
     <p class="mut">Gut bewertete Rezepte, die länger nicht dran waren.</p>
+    ${tags.length ? html`<div class="chips">${tags.map((t) => html`
+      <button class="chip ${suggest.tag === t ? 'on' : ''}" data-act="suggestTag" data-tag="${t}"
+        aria-pressed="${suggest.tag === t ? 'true' : 'false'}">${icon('tag')}${t}</button>`)}</div>` : ''}
     ${list.length ? list.map((r) => html`
       <div class="card" data-act="planSuggestion" data-id="${r.id}" data-servings="${r.servings}" data-start="${iso(start)}">
         ${thumb(r.thumbnail, r.title)}<b>${r.title}<small>${r.rating ? html`${ratingStars(r.rating)} · ` : ''}${cookedText(r)}</small></b>
         <span class="icon-btn" aria-hidden="true">${icon('plan')}</span>
       </div>`)
-      : html`<p class="empty">Keine Vorschläge: alle Rezepte sind schon geplant oder gerade erst gekocht worden.</p>`}
-    <div class="actions"><button class="btn secondary" data-act="closeDialog">Schließen</button></div>`, { cls: 'suggest' });
+      : html`<p class="empty">${suggest.tag ? `Keine Vorschläge mit „${suggest.tag}“.` : 'Keine Vorschläge: alle Rezepte sind schon geplant oder gerade erst gekocht worden.'}</p>`}
+    <div class="actions">
+      <button class="btn secondary" data-act="closeDialog">Schließen</button>
+      ${more ? html`<button class="btn" data-act="moreSuggestions">${icon('idea')}Andere Vorschläge</button>` : ''}
+    </div>`, { cls: 'suggest' });
+}
+on('suggestMeals', () => {
+  suggest = { offset: 0, tag: null };
+  return suggestDialog();
+});
+on('suggestBack', suggestDialog);
+on('moreSuggestions', () => {
+  suggest.offset += SUGGEST_LIMIT;
+  return suggestDialog();
+});
+on('suggestTag', (el) => {
+  suggest = { offset: 0, tag: suggest.tag === el.dataset.tag ? null : el.dataset.tag };
+  return suggestDialog();
 });
 on('planSuggestion', (el) => planForm({
   recipeId: +el.dataset.id,
   servings: +el.dataset.servings,
   start: fromIso(el.dataset.start),
   after: 'planner',
-  back: html`<button class="btn secondary" data-act="suggestMeals">Zurück</button>`,
+  back: html`<button class="btn secondary" data-act="suggestBack">Zurück</button>`,
 }));
