@@ -11,7 +11,7 @@ From [decision 0006](decisions/0006-continue-custom-addon.md), in order:
 5. [x] **Collections grid** with "create collection"; recipe search: done, see [0011](decisions/0011-collections.md).
 6. [x] **Frontend restructure** into ES modules, no build step: done, see [0012](decisions/0012-frontend-modules.md).
 
-Later: automatic plan suggestions, sharing. (HA to-do sync: done, see [0022](decisions/0022-todo-sync.md).)
+Later: sharing. (HA to-do sync: done, see [0022](decisions/0022-todo-sync.md); plan suggestions: done, see [0028](decisions/0028-multi-day-planning.md).)
 Out of scope: prices/offers, product images.
 
 ## Known limitations
@@ -20,20 +20,21 @@ Roughly by priority.
 
 ## Import reliability
 
-- **instaloader without login can stall** for minutes on rate limits. Lower `max_connection_attempts` or drop it. It also ignores the Instagram login (session ID / cookies).
-- **Redirects go unnoticed:** a recipe site redirecting a dead link to another recipe imports that other recipe; `source_url` keeps the entered URL. Store the final URL and/or show it before saving.
+- **instaloader ignores the Instagram login** (session ID / cookies); it is only the fallback after yt-dlp.
 - **JavaScript-only or bot-protected pages** can't be fetched; only pasting the text helps.
-- **Recipes with fewer than 3 ingredients are rejected** (`importer.import_one`). Could become a warning.
+- **Import jobs live in memory** ([0026](decisions/0026-background-import.md)): an add-on restart during an import loses the job's message (not a finished recipe).
 
 ## Recipes
 
-- A recipe belongs to exactly one collection.
+- A recipe belongs to exactly one collection (tags add cross-cutting groups).
+- "Was kochen wir?" is deterministic: no "show others" yet.
 
 ## Shopping list
 
-- Ingredient names are merged only on exact (case-insensitive) match. New imports reuse existing names ([0015](decisions/0015-ingredient-names.md)), but recipes imported earlier or typed in by hand can still differ ("Zwiebel" / "Zwiebeln"). The "Zutaten" page merges them by hand ([0016](decisions/0016-merge-ingredients.md)); it suggests similar names ([0023](decisions/0023-ingredient-suggestions.md)), but not synonyms (Möhre / Karotte).
+- Ingredient names are merged only on exact (case-insensitive) match. New imports reuse existing names ([0015](decisions/0015-ingredient-names.md)), but recipes imported earlier or typed in by hand can still differ ("Zwiebel" / "Zwiebeln"). The "Zutaten" page merges them by hand ([0016](decisions/0016-merge-ingredients.md)); it suggests similar names and a small list of synonyms such as Möhre / Karotte ([0023](decisions/0023-ingredient-suggestions.md)).
 - Merging an ingredient with and without amount loses the "n.B." hint.
-- Ingredient notes on the shopping list include preparation hints ("gewürfelt"), not only variants; the model doesn't separate them.
+- Recipes imported before 0.20.0 can still have preparation hints in the variant field (shown on the list); fix them in the editor.
+- Left-off ingredients are matched by name: renaming or merging an ingredient later doesn't carry the choice over.
 - Offline: the app can't be opened without a connection to HA (ingress); an item added offline can appear twice if the response was lost; conflicting offline checks are last-write-wins.
 
 ## Engineering

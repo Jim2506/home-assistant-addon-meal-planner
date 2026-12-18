@@ -1,9 +1,10 @@
 // Shopping list tab: renders cache + pending queue, syncs in the background (decision 0010).
 import { api } from '../api.js';
-import { $, ask, on, registerView, render, setApp, state, toast } from '../core.js';
+import { $, ask, closeDialog, on, registerView, render, setApp, state, toast } from '../core.js';
 import { dayShort, fmt, html, recipeCount, sleep } from '../format.js';
 import { icon } from '../icons.js';
 import * as list from '../shopping-store.js';
+import { checkDialog } from './check.js';
 
 const POLL_MS = 5000;
 let shownSig = '';
@@ -27,6 +28,7 @@ registerView('shop', async () => {
 function build() {
   const { data, sig } = list.current();
   const { items, recipes } = data;
+  const pantry = data.pantry || []; // older cached lists have none
   const pending = list.queue().length;
   shownSig = sig;
 
@@ -49,7 +51,9 @@ function build() {
     ${recipes.length ? html`
       <details ${state.recipesOpen ? html`open` : ''} data-toggle="toggleListRecipes">
         <summary>Für ${recipeCount(recipes.length)}</summary>
-        ${recipes.map((r) => html`<div class="row list-recipe"><span>${r.title}${r.day ? html`<small class="mut">${dayShort(r.day)}</small>` : ''}</span>
+        ${recipes.map((r) => html`<div class="row list-recipe">
+          <button class="pick" data-act="editListRecipe" data-id="${r.id}" title="Zutaten auswählen">${r.title}${r.day ? html`<small class="mut">${dayShort(r.day)}</small>` : ''}<small class="link-text">${
+            r.excluded?.length ? `${r.excluded.length === 1 ? '1 Zutat' : `${r.excluded.length} Zutaten`} weggelassen` : 'Zutaten auswählen'}</small></button>
           <span class="stepper" role="group" aria-label="Portionen für ${r.title}">
             <button class="icon-btn" data-act="listServings" data-id="${r.id}" data-delta="-1" ${r.servings <= 1 ? html`disabled` : ''}
               title="Weniger Portionen" aria-label="Weniger Portionen">${icon('minus')}</button>
@@ -60,6 +64,7 @@ function build() {
           <button class="icon-btn" data-act="unlistRecipe" data-id="${r.id}" title="Von der Liste nehmen" aria-label="Von der Liste nehmen">${icon('close')}</button></div>`)}
       </details>` : ''}
     ${items.length ? '' : html`<p class="empty">Die Liste ist leer. Rezepte kommen im Planer über den Einkaufswagen dazu.</p>`}
+    ${pantry.length ? html`<p class="notice">${icon('pantry')}<span>Vorrat prüfen: ${pantry.join(', ')}</span></p>` : ''}
     ${categories.map((c) => html`<h4>${c}</h4><div class="list">${open.filter((i) => i.category === c).map(itemRow)}</div>`)}
     ${done.length ? html`<h4>Erledigt <button class="icon-btn" data-act="clearChecked" title="Erledigte entfernen" aria-label="Erledigte entfernen">${icon('delete')}</button></h4>
       <div class="list">${done.map(itemRow)}</div>` : ''}
@@ -132,6 +137,27 @@ on('listServings', (el) => {
   return servingsQueue;
 });
 on('unlistRecipe', (el) => needsServer(() => api('shopping/recipes/' + el.dataset.id, 'DELETE')));
+// Change which ingredients of a recipe on the list are left off (decision 0027).
+on('editListRecipe', async (el) => {
+  const entry = list.current().data.recipes.find((r) => r.id === +el.dataset.id);
+  let recipe;
+  try {
+    recipe = await api('recipes/' + entry.recipe_id);
+  } catch (e) {
+    if (!e.offline) throw e;
+    return toast('Dafür ist eine Verbindung zu Home Assistant nötig.');
+  }
+  return checkDialog({
+    recipe,
+    servings: entry.servings,
+    excluded: entry.excluded || [],
+    ok: 'Speichern',
+    save: async (excluded) => {
+      closeDialog();
+      await needsServer(() => api('shopping/recipes/' + entry.id, 'PUT', { excluded }));
+    },
+  });
+});
 
 // Keep the list live (several phones) and the queue flushed.
 export function startSync() {

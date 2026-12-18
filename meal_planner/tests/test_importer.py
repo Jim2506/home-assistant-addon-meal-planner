@@ -54,7 +54,7 @@ def test_fetch_page_rejects_non_http():
 # --- Web pages ------------------------------------------------------------------
 
 def test_web_page_with_schema_org(monkeypatch):
-    monkeypatch.setattr(importer, "fetch_page", lambda url: LD_JSON_PAGE)
+    monkeypatch.setattr(importer, "fetch_page", lambda url: (LD_JSON_PAGE, url))
     res = importer.fetch_web("https://rezepte.example.org/linsensuppe")
     assert res["method"] == "schema.org"
     assert "Titel: Linsensuppe" in res["caption"]
@@ -64,7 +64,7 @@ def test_web_page_with_schema_org(monkeypatch):
 
 
 def test_web_page_without_schema_uses_visible_text(monkeypatch):
-    monkeypatch.setattr(importer, "fetch_page", lambda url: PLAIN_PAGE)
+    monkeypatch.setattr(importer, "fetch_page", lambda url: (PLAIN_PAGE, url))
     res = importer.fetch_web("https://blog.example.org/kuchen")
     assert res["method"] == "seitentext"
     assert "Omas Apfelkuchen" in res["caption"] and "500 g Äpfel" in res["caption"]
@@ -74,13 +74,13 @@ def test_web_page_without_schema_uses_visible_text(monkeypatch):
 
 
 def test_web_page_without_text_fails(monkeypatch):
-    monkeypatch.setattr(importer, "fetch_page", lambda url: "<html><body><div id='app'></div></body></html>")
+    monkeypatch.setattr(importer, "fetch_page", lambda url: ("<html><body><div id='app'></div></body></html>", url))
     with pytest.raises(RuntimeError, match="kaum Text"):
         importer.fetch_web("https://spa.example.org/")
 
 
 def test_page_text_is_truncated(monkeypatch):
-    monkeypatch.setattr(importer, "fetch_page", lambda url: "<p>" + "Wort " * 10000 + "</p>")
+    monkeypatch.setattr(importer, "fetch_page", lambda url: ("<p>" + "Wort " * 10000 + "</p>", url))
     assert len(importer.fetch_web("https://x.example.org/")["caption"]) == importer.PAGE_TEXT_LIMIT
 
 
@@ -151,12 +151,54 @@ def test_no_input_fails():
 @pytest.mark.parametrize("result,message", [
     ({"recipe_found": False, "missing_reason": "steht in den Kommentaren"}, "steht in den Kommentaren"),
     ({"recipe_found": False, "missing_reason": None}, r"kein Rezept im Text: \?"),
-    ({**GOOD, "ingredients": GOOD["ingredients"][:2]}, "nur 2 Zutaten"),
+    ({**GOOD, "ingredients": []}, "keine Zutaten erkannt"),
 ])
 def test_rejects_unusable_results(monkeypatch, result, message):
     monkeypatch.setattr(importer, "extract_recipe", lambda text, author="", known_names=(): dict(result))
     with pytest.raises(RuntimeError, match=message):
         importer.import_one(caption="irgendwas")
+
+
+def test_few_ingredients_are_kept_with_a_warning(monkeypatch):
+    monkeypatch.setattr(importer, "extract_recipe", lambda text, author="", known_names=(): {**GOOD, "ingredients": GOOD["ingredients"][:2]})
+    recipe = importer.import_one(caption="irgendwas")
+    assert recipe["warnings"] == ["Nur 2 Zutaten erkannt, bitte prüfen."]
+
+
+def test_redirect_to_another_page_is_kept_and_reported(monkeypatch):
+    monkeypatch.setattr(importer, "fetch_page", lambda url: (LD_JSON_PAGE, "https://example.org/rezepte/anderes"))
+    monkeypatch.setattr(importer, "extract_recipe", lambda text, author="", known_names=(): dict(GOOD))
+    recipe = importer.import_one("https://example.org/rezepte/suppe")
+    assert recipe["source_url"] == "https://example.org/rezepte/anderes"
+    assert recipe["warnings"] == ["Der Link wurde weitergeleitet zu https://example.org/rezepte/anderes, "
+                                  "bitte prüfen, ob es das gewünschte Rezept ist."]
+
+
+def test_redirect_to_the_same_page_is_no_warning(monkeypatch):
+    monkeypatch.setattr(importer, "fetch_page", lambda url: (LD_JSON_PAGE, "https://www.example.org/rezepte/suppe/?ref=x"))
+    monkeypatch.setattr(importer, "extract_recipe", lambda text, author="", known_names=(): dict(GOOD))
+    recipe = importer.import_one("http://example.org/rezepte/suppe")
+    assert recipe["warnings"] == [] and recipe["source_url"] == "http://example.org/rezepte/suppe"
+
+
+@pytest.mark.parametrize("a, b", [
+    ("https://www.instagram.com/reel/ABC123/?igsh=xyz", "https://instagram.com/p/ABC123/"),
+    ("https://www.chefkoch.de/rezepte/123/suppe.html?utm=1#top", "http://chefkoch.de/rezepte/123/suppe.html"),
+    ("https://example.org/suppe/", "https://EXAMPLE.org/suppe"),
+])
+def test_normalize_url(a, b):
+    assert importer.normalize_url(a) == importer.normalize_url(b)
+
+
+def test_normalize_url_keeps_different_pages_apart():
+    assert importer.normalize_url("https://example.org/suppe") != importer.normalize_url("https://example.org/salat")
+    assert importer.normalize_url(None) == ""
+
+
+def test_prompt_separates_variant_and_preparation():
+    props = importer.RECIPE_TOOL["input_schema"]["properties"]["ingredients"]["items"]["properties"]
+    assert {"note", "prep"} <= set(props)
+    assert "prep" in importer.SYSTEM
 
 
 def test_instagram_url_passes_cookie_note(seen):

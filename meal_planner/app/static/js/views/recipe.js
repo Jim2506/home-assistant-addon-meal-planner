@@ -1,8 +1,10 @@
-// Recipe dialogs: detail view, editor (decision 0009) and import.
+// Recipe dialogs: detail view, planning, editor (decision 0009) and import.
 import { api } from '../api.js';
 import { $, ask, closeDialog, on, openDialog, render, state, toast } from '../core.js';
 import { addDays, fmt, html, iso, monday, num, parseAmount, placeholder } from '../format.js';
 import { icon } from '../icons.js';
+import { importEvents, trackImport } from '../imports.js';
+import { checkDialog } from './check.js';
 import { NEW_COLLECTION_MISSING, collectionPicker, currentCollection, pickedCollection } from './collections.js';
 
 // --- Detail -------------------------------------------------------------------------------
@@ -12,14 +14,16 @@ import { NEW_COLLECTION_MISSING, collectionPicker, currentCollection, pickedColl
 // servings shown.
 let shown = null; // { r, servings } of the open recipe
 
+// The variant ("light") matters when buying, the preparation ("gewürfelt") when cooking.
+const hints = (i) => [i.note, i.prep].filter(Boolean).join(', ');
 const ingredientList = (r, servings) => {
   const factor = servings && r.servings ? servings / r.servings : 1;
   return r.ingredients.map((i) => html`
     <li><span class="amt">${i.amount == null ? '' : fmt(i.amount * factor, i.unit)}</span>
-      <span>${i.name}${i.note ? html` <small>${i.note}</small>` : ''}</span></li>`);
+      <span>${i.name}${hints(i) ? html` <small>${hints(i)}</small>` : ''}</span></li>`);
 };
 
-async function showRecipe(id, servings, view = servings) {
+export async function showRecipe(id, servings, view = servings) {
   const r = await api('recipes/' + id);
   shown = { r, servings: view || r.servings };
   const source = /^https?:\/\//.test(r.source_url || '')
@@ -43,12 +47,15 @@ async function showRecipe(id, servings, view = servings) {
       ${r.servings_guessed && !servings ? html`<button class="chip warn" data-act="editRecipe" data-id="${r.id}"
         title="Das Rezept nennt keine Portionen; angenommen sind ${r.servings}. Im Editor prüfen.">Portionen geschätzt</button>` : ''}
       <span class="chip">${icon('folder')}${r.collection}</span>
+      ${r.tags.map((t) => html`<span class="chip">${icon('tag')}${t}</span>`)}
       ${source}
     </div>
     ${stars(r, servings)}
     <h4>Zutaten</h4>
     <ul class="ingredients" id="ri">${ingredientList(r, shown.servings)}</ul>
-    ${r.steps.length ? html`<h4>Zubereitung</h4><ol class="steps">${r.steps.map((s) => html`<li>${s}</li>`)}</ol>` : ''}
+    ${r.steps.length ? html`
+      <h4>Zubereitung <button class="chip cook-btn" data-act="cook" data-id="${r.id}" data-servings="${shown.servings}">${icon('cook')}Kochmodus</button></h4>
+      <ol class="steps">${r.steps.map((s) => html`<li>${s}</li>`)}</ol>` : ''}
     ${servings ? '' : html`
       <div class="actions sticky">
         <button class="btn secondary" data-act="listRecipe" data-id="${r.id}">${icon('cartPlus')}Einkaufsliste</button>
@@ -63,6 +70,8 @@ on('scaleRecipe', (el) => {
   shown.servings = Math.min(100, Math.max(1, shown.servings + +el.dataset.delta));
   $('#ri').innerHTML = String(ingredientList(shown.r, shown.servings));
   $('#rs').textContent = `${shown.servings} Portionen`;
+  const cook = $('.cook-btn');
+  if (cook) cook.dataset.servings = shown.servings;
   const [less, more] = el.closest('.stepper').querySelectorAll('button');
   less.disabled = shown.servings <= 1;
   more.disabled = shown.servings >= 100;
@@ -82,39 +91,75 @@ on('rateRecipe', async (el) => {
   return render(); // cards show the rating
 });
 
-// From the collections: put a recipe on the list without planning it.
-on('listRecipe', async (el) => {
-  await api('shopping/recipes', 'POST', { recipe_id: +el.dataset.id, servings: shown.servings });
-  toast('Auf der Einkaufsliste', { action: 'Ansehen', run: () => { closeDialog(); state.tab = 'shop'; return render(); } });
+// From the collections: put a recipe on the list without planning it, after the check dialog.
+on('listRecipe', () => {
+  const { r, servings } = shown;
+  return checkDialog({
+    recipe: r,
+    servings,
+    back: () => showRecipe(r.id, null, servings),
+    save: async (excluded) => {
+      await api('shopping/recipes', 'POST', { recipe_id: r.id, servings, excluded });
+      await showRecipe(r.id, null, servings);
+      toast('Auf der Einkaufsliste', { action: 'Ansehen', run: () => { closeDialog(); state.tab = 'shop'; return render(); } });
+    },
+  });
 });
 
-// From the collections: plan a recipe on one of the next two weeks' days.
+// --- Planning: one or several days, optionally as meal prep (decision 0028) -------------------
 const PLAN_DAYS = 14;
 const longDay = (d) => d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+const weekday = (d) => d.toLocaleDateString('de-DE', { weekday: 'short' }).replace('.', '');
 
-on('planRecipe', (el) => {
-  const days = Array.from({ length: PLAN_DAYS }, (_, i) => addDays(new Date(), i));
-  const prefix = ['Heute, ', 'Morgen, '];
+// recipes: a recipe select (planner); else recipeId. start: first day offered; day: preselected.
+// after: 'planner' re-renders the planner, else a confirmation offers to open it. back: markup
+// of the cancel button.
+export function planForm({ recipeId, servings, recipes, start = new Date(), day = iso(start), back, after = '' }) {
+  const days = Array.from({ length: PLAN_DAYS }, (_, i) => addDays(start, i));
+  const today = iso(new Date());
   openDialog(html`
     <h3>Einplanen</h3>
-    <div class="two">
-      <label>Tag<select id="pd">${days.map((d, i) => html`<option value="${iso(d)}">${prefix[i] || ''}${longDay(d)}</option>`)}</select></label>
-      <label>Portionen<input id="ps" type="number" min="1" max="100" value="${shown.servings}"></label>
-    </div>
+    ${recipes ? html`<label>Rezept<select id="pr" data-change="planRecipeChanged">${recipes.map((r) => html`
+      <option value="${r.id}" data-servings="${r.servings}" ${r.id === recipeId ? html`selected` : ''}>${r.title}</option>`)}</select></label>` : ''}
+    <label>Portionen pro Tag<input id="ps" type="number" min="1" max="100" value="${servings}"></label>
+    <fieldset class="daypick" id="pd"><legend>An welchen Tagen?</legend>${days.map((d) => html`
+      <label title="${longDay(d)}"><input type="checkbox" value="${iso(d)}" aria-label="${longDay(d)}" data-change="planDaysChanged"
+        ${iso(d) === day ? html`checked` : ''}><span>${iso(d) === today ? 'Heute' : weekday(d)}</span><b>${d.getDate()}.</b></label>`)}
+    </fieldset>
+    <label class="row toggle" id="pm-row" hidden><input type="checkbox" id="pm">
+      <span>Meal Prep<small>Einmal am ersten Tag für alle Tage kochen, an den anderen Tagen gibt es Reste. Eingekauft wird nur für den Kochtag.</small></span></label>
+    <p id="pe" class="err"></p>
     <div class="actions">
-      <button class="btn secondary" data-act="showRecipe" data-id="${el.dataset.id}" data-view="${shown.servings}">Zurück</button>
-      <button class="btn" data-act="savePlannedRecipe" data-id="${el.dataset.id}">${icon('plan')}Einplanen</button>
+      ${back || html`<button class="btn secondary" data-act="closeDialog">Abbrechen</button>`}
+      <button class="btn" data-act="savePlan" data-id="${recipes ? '' : recipeId}" data-after="${after}">${icon('plan')}Einplanen</button>
     </div>`);
+}
+on('planRecipeChanged', (el) => { $('#ps').value = el.selectedOptions[0].dataset.servings; });
+on('planDaysChanged', () => {
+  $('#pm-row').hidden = document.querySelectorAll('#pd input:checked').length < 2;
 });
 
-on('savePlannedRecipe', async (el) => {
-  const day = $('#pd').value;
-  await api('plan', 'POST', { day, recipe_id: +el.dataset.id, servings: +$('#ps').value || null });
+on('planRecipe', (el) => planForm({
+  recipeId: +el.dataset.id,
+  servings: shown.servings,
+  back: html`<button class="btn secondary" data-act="showRecipe" data-id="${el.dataset.id}" data-view="${shown.servings}">Zurück</button>`,
+}));
+
+on('savePlan', async (el) => {
+  const days = [...document.querySelectorAll('#pd input:checked')].map((b) => b.value);
+  if (!days.length) return ($('#pe').textContent = 'Bitte mindestens einen Tag auswählen.');
+  const mealPrep = days.length > 1 && $('#pm').checked;
+  await api('plan', 'POST', { days, recipe_id: +(el.dataset.id || $('#pr').value), servings: +$('#ps').value || null, meal_prep: mealPrep });
+  if (el.dataset.after === 'planner') {
+    closeDialog();
+    return render();
+  }
+  const first = new Date(days[0] + 'T12:00');
   openDialog(html`
-    <p>Eingeplant für ${longDay(new Date(day + 'T12:00'))}.</p>
+    <p>${days.length === 1 ? `Eingeplant für ${longDay(first)}.` : `Eingeplant an ${days.length} Tagen ab ${longDay(first)}${mealPrep ? ' (Meal Prep)' : ''}.`}</p>
     <div class="actions">
       <button class="btn secondary" data-act="closeDialog">OK</button>
-      <button class="btn" data-act="openPlannerAt" data-day="${day}">Zum Planer</button>
+      <button class="btn" data-act="openPlannerAt" data-day="${days[0]}">Zum Planer</button>
     </div>`);
 });
 
@@ -147,7 +192,8 @@ function ingredientRow(i = {}) {
       <input class="in" placeholder="Zutat" aria-label="Zutat" value="${i.name}">
       <button class="icon-btn" data-act="removeIngredient" title="Zutat entfernen" aria-label="Zutat entfernen">${icon('close')}</button>
       <select class="ic" aria-label="Kategorie">${options(meta.categories, i.category || 'Sonstiges')}</select>
-      <input class="io" placeholder="Hinweis" aria-label="Hinweis" value="${i.note}">
+      <input class="io" placeholder="Sorte" aria-label="Sorte oder Variante (für den Einkauf)" value="${i.note}">
+      <input class="ip" placeholder="Zubereitung, z. B. gewürfelt" aria-label="Zubereitung" value="${i.prep}">
     </div>`));
 }
 on('addIngredient', () => ingredientRow());
@@ -194,7 +240,7 @@ async function savePhoto(id) {
 
 async function editRecipe(id) {
   const [, collections, r] = await Promise.all([loadMeta(), api('collections'), id ? api('recipes/' + id) : null]);
-  const v = r || { title: '', servings: 2, collection: currentCollection(), source_url: '', ingredients: [], steps: [], thumbnail: null };
+  const v = r || { title: '', servings: 2, collection: currentCollection(), source_url: '', ingredients: [], steps: [], tags: [], thumbnail: null };
   photoChange = null;
   openDialog(html`
     <h3>${id ? 'Rezept bearbeiten' : 'Neues Rezept'}</h3>
@@ -211,8 +257,11 @@ async function editRecipe(id) {
         ? html`<span class="hint">Nicht im Rezept angegeben, bitte prüfen.</span>` : ''}</label>
       <label>Sammlung${collectionPicker('ec', collections.map((c) => c.name), v.collection)}</label>
     </div>
+    <label>Schlagwörter (mit Komma getrennt)<input id="etg" placeholder="z. B. schnell, vegetarisch" value="${v.tags.join(', ')}"></label>
     <label>Quelle (Link, optional)<input id="eu" type="url" value="${v.source_url}"></label>
-    <h4>Zutaten</h4><div id="ei"></div>
+    <h4>Zutaten</h4>
+    <p class="mut small-print">Sorte: zählt beim Einkauf und steht auf der Liste (light, Bio). Zubereitung: steht nur im Rezept (gewürfelt).</p>
+    <div id="ei"></div>
     <button class="btn secondary add-ing" data-act="addIngredient">${icon('plus')}Zutat hinzufügen</button>
     <h4>Zubereitung</h4><textarea id="ez" rows="6" placeholder="Ein Schritt pro Zeile">${v.steps.join('\n')}</textarea>
     <p id="em" class="err"></p>
@@ -235,7 +284,7 @@ function readEditor() {
     if (!name && amount == null) continue; // empty row
     if (!name) return { error: 'Bei einer Zutat fehlt der Name.' };
     if (Number.isNaN(amount) || amount < 0) return { error: `Menge bei „${name}“ ist keine Zahl.` };
-    ingredients.push({ name, amount, unit: field('.iu') || null, category: field('.ic'), note: field('.io') || null });
+    ingredients.push({ name, amount, unit: field('.iu') || null, category: field('.ic'), note: field('.io') || null, prep: field('.ip') || null });
   }
   const body = {
     title: $('#et').value.trim(),
@@ -244,6 +293,7 @@ function readEditor() {
     source_url: $('#eu').value.trim() || null,
     ingredients,
     steps: $('#ez').value.split('\n').map((s) => s.trim()).filter(Boolean),
+    tags: $('#etg').value.split(/[,;]/).map((s) => s.trim()).filter(Boolean),
   };
   if (!body.title) return { error: 'Bitte einen Titel eingeben.' };
   if (!body.collection) return { error: NEW_COLLECTION_MISSING };
@@ -272,15 +322,12 @@ on('saveRecipe', async (el) => {
   }
 });
 
-// --- Import -------------------------------------------------------------------------------
-// Fetching a post (yt-dlp alone may take 90 s) plus the model's answer can take minutes.
-const IMPORT_TIMEOUT_MS = 5 * 60 * 1000;
-
-on('importDialog', async () => {
+// --- Import (in the background, decision 0026) -----------------------------------------------
+async function importDialog(url = '') {
   const collections = await api('collections');
   openDialog(html`
     <h3>Rezept hinzufügen</h3>
-    <input id="u" placeholder="Link (Instagram oder Rezeptseite)">
+    <input id="u" placeholder="Link (Instagram oder Rezeptseite)" value="${url}">
     <textarea id="c" rows="4" placeholder="Optional: Beschreibungstext einfügen, falls der Link nicht klappt"></textarea>
     <label>Sammlung${collectionPicker('k', collections.map((c) => c.name), currentCollection())}</label>
     <p id="m"></p>
@@ -289,27 +336,52 @@ on('importDialog', async () => {
       <button class="btn secondary" data-act="closeDialog">Abbrechen</button>
       <button class="btn" id="ib" data-act="importRecipe">${icon('import')}Importieren</button>
     </div>`);
-});
+  if (url) $('#c').focus();
+}
+on('importDialog', () => importDialog());
+
+// Starts the import; a link that is already saved is only imported again after asking.
+async function startImport(body) {
+  let job;
+  try {
+    job = await api('imports', 'POST', body);
+  } catch (e) {
+    if (e.status !== 409) throw e;
+    if (!(await ask(`${e.message} Trotzdem noch einmal importieren?`, { ok: 'Importieren' }))) return false;
+    job = await api('imports', 'POST', { ...body, force: true });
+  }
+  trackImport(job);
+  return true;
+}
 
 on('importRecipe', async () => {
   const message = $('#m');
   const collection = pickedCollection('k');
-  if (!collection) {
-    message.textContent = NEW_COLLECTION_MISSING;
-    return;
-  }
-  message.textContent = 'Importiere … (kann ein bis zwei Minuten dauern)';
+  if (!collection) return (message.textContent = NEW_COLLECTION_MISSING);
+  const body = { url: $('#u').value.trim() || null, caption: $('#c').value.trim() || null, collection };
   $('#ib').disabled = true;
   try {
-    await api('recipes/import', 'POST', {
-      url: $('#u').value.trim() || null,
-      caption: $('#c').value.trim() || null,
-      collection,
-    }, { timeout: IMPORT_TIMEOUT_MS });
-    closeDialog();
-    await render();
+    if (await startImport(body)) {
+      closeDialog();
+      await render();
+    }
   } catch (e) {
+    if (e.offline) throw e;
     message.textContent = 'Fehlgeschlagen: ' + e.message;
-    $('#ib').disabled = false;
+  } finally {
+    if ($('#ib')) $('#ib').disabled = false;
   }
+});
+
+// Finished imports: new recipe in the collections, a snackbar to open it (with the importer's
+// warnings: few ingredients, redirected link). A failed one offers the dialog again, e.g. to
+// paste the description when the link didn't work.
+importEvents.addEventListener('done', ({ detail: job }) => {
+  if (state.tab === 'rec' && !document.activeElement?.matches('input, textarea')) render();
+  toast(`„${job.title}“ importiert.${job.warnings.length ? ' ' + job.warnings.join(' ') : ''}`, {
+    action: 'Ansehen', ms: job.warnings.length ? 12000 : 6000, run: () => showRecipe(job.recipe_id),
+  });
+});
+importEvents.addEventListener('failed', ({ detail: job }) => {
+  toast(`Import fehlgeschlagen: ${job.error}`, { action: 'Nochmal', ms: 12000, run: () => importDialog(job.url || '') });
 });

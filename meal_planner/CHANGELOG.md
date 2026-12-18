@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.20.0
+
+- Imports run in the background: the dialog closes at once, a message reports "„…“ importiert." with "Ansehen", or why it failed with "Nochmal". A link that is already saved asks before importing it twice.
+- Imports keep recipes with only one or two ingredients and links that redirect to another page, with a hint to check them; Instagram fetches no longer hang for minutes.
+- "Was brauchst du?": before a recipe goes on the shopping list, untick what you still have at home. Change it later under "Für N Rezepte".
+- Pantry: mark ingredients as "Habe ich immer da" (salt, oil, …); they stay off the list and appear as "Vorrat prüfen". Listed under "Zutaten und Vorrat".
+- Plan a recipe on several days at once, optionally as Meal Prep: cook once on the first day, leftovers on the others, shopped for once.
+- Planner: ⋮ on a meal to move it to another day or change its servings; "Vorwoche übernehmen" for an empty week; "Was kochen wir?" suggests well rated recipes not cooked for a while.
+- Kochmodus: one step at a time in large type; the screen stays on.
+- Tags ("Schlagwörter") besides the collection, with filter chips and search.
+- Ingredients: "Sorte" (e.g. light, goes on the list) and "Zubereitung" (e.g. gewürfelt, only in the recipe) are separate fields; new imports fill them separately.
+- Ingredient suggestions also find synonyms such as Möhre / Karotte.
+- "Sichern und wiederherstellen": all recipes with photos as one file, and restore from such a file.
+
 ## 0.19.0
 
 - Safer updates of the database: before an update changes it, the add-on saves a copy (`meal_planner.db.before-vN.bak` in the add-on's data folder).

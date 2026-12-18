@@ -39,8 +39,10 @@ export async function render() {
 }
 
 // --- Dialog ---------------------------------------------------------------------------
-export function openDialog(markup) {
+// cls: a class for the dialog, e.g. 'cooking' for the full-screen cooking mode.
+export function openDialog(markup, { cls = '' } = {}) {
   const d = $('#dlg');
+  d.className = cls;
   d.innerHTML = String(markup);
   if (!d.open) d.showModal();
 }

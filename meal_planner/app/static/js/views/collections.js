@@ -3,6 +3,7 @@ import { api } from '../api.js';
 import { $, ask, closeDialog, on, openDialog, registerView, render, state, toast } from '../core.js';
 import { html, placeholder, recipeCount, thumb } from '../format.js';
 import { icon } from '../icons.js';
+import { importEvents, runningImports } from '../imports.js';
 
 export const DEFAULT_COLLECTION = 'Unsortiert';
 let recipes = [];
@@ -39,9 +40,21 @@ registerView('rec', async () => {
   return html`
     <h2>Sammlungen</h2>
     <div class="search">${icon('search')}<input id="q" type="search" placeholder="Rezepte durchsuchen …" value="${state.search}" data-input="search"></div>
+    <div id="imports">${importBanner()}</div>
     <div id="rv">${overview()}</div>
     ${addRecipeButton()}
-    <button class="btn secondary block" data-act="tab" data-tab="ing">${icon('merge')}Zutaten zusammenführen</button>`;
+    <button class="btn secondary block" data-act="tab" data-tab="ing">${icon('merge')}Zutaten und Vorrat</button>
+    <button class="btn secondary block" data-act="backupDialog">${icon('download')}Sichern und wiederherstellen</button>`;
+});
+
+// Imports running in the background (decision 0026), updated while they run.
+const importBanner = () => {
+  const n = runningImports().length;
+  return n ? html`<p class="notice">${icon('pending')}<span>${n === 1 ? 'Ein Rezept wird' : `${n} Rezepte werden`} importiert … Du kannst solange weitermachen.</span></p>` : '';
+};
+importEvents.addEventListener('changed', () => {
+  const banner = $('#imports');
+  if (banner) banner.innerHTML = String(importBanner());
 });
 
 // Only the results are redrawn while typing, so the search field keeps focus.
@@ -83,14 +96,22 @@ const store = (key, value) => {
 let sort = SORTS[stored('recipeSort')] ? stored('recipeSort') : 'new';
 let topRated = stored('recipeTopRated') === '1';
 const TOP_RATING = 4;
+let tag = null; // tag filter: recipes with this tag only (case ignored)
+const hasTag = (r, t) => r.tags.some((x) => x.toLowerCase() === t.toLowerCase());
 
-const sortBar = () => html`
+const sortBar = (tags) => html`
   <div class="sortbar">
     <label class="chip select">${icon('sort')}<select data-change="sortRecipes" aria-label="Sortierung">
       ${Object.entries(SORTS).map(([key, s]) => html`<option value="${key}" ${key === sort ? html`selected` : ''}>${s.label}</option>`)}
     </select></label>
     <button class="chip ${topRated ? 'on' : ''}" data-act="toggleTopRated" aria-pressed="${topRated ? 'true' : 'false'}">${icon('star')}Ab ${TOP_RATING} Sternen</button>
+    ${tags.map((t) => html`<button class="chip ${tag && t.toLowerCase() === tag.toLowerCase() ? 'on' : ''}" data-act="filterTag" data-tag="${t}"
+      aria-pressed="${tag && t.toLowerCase() === tag.toLowerCase() ? 'true' : 'false'}">${icon('tag')}${t}</button>`)}
   </div>`;
+on('filterTag', (el) => {
+  tag = tag && tag.toLowerCase() === el.dataset.tag.toLowerCase() ? null : el.dataset.tag;
+  return render();
+});
 on('sortRecipes', (el) => {
   sort = el.value;
   store('recipeSort', sort);
@@ -103,7 +124,7 @@ on('toggleTopRated', () => {
 });
 
 const daysAgo = (day) => Math.round((Date.now() - new Date(day + 'T12:00')) / 86400000);
-const cookedText = (r) => {
+export const cookedText = (r) => {
   if (!r.last_cooked) return 'noch nie gekocht';
   const d = daysAgo(r.last_cooked);
   return d <= 0 ? 'heute gekocht' : d === 1 ? 'gestern gekocht' : d < 14 ? `vor ${d} Tagen gekocht` : `vor ${Math.round(d / 7)} Wochen gekocht`;
@@ -121,11 +142,12 @@ const tile = (c) => html`
     <b>${c.label || c.name}</b><small>${recipeCount(c.count)}</small>
   </div>`;
 
-// Search matches title and ingredient names; without search text: the collection grid.
+// Search matches title, tags and ingredient names; without search text: the collection grid.
 function overview() {
   const q = state.search.trim().toLowerCase();
   if (q) {
-    const hits = recipes.filter((r) => r.title.toLowerCase().includes(q) || r.ingredients.some((i) => i.name.toLowerCase().includes(q)));
+    const hits = recipes.filter((r) => r.title.toLowerCase().includes(q) || r.tags.some((t) => t.toLowerCase().includes(q))
+      || r.ingredients.some((i) => i.name.toLowerCase().includes(q)));
     return hits.length ? hits.map((r) => recipeCard(r, true)) : html`<p class="empty">Keine Rezepte gefunden.</p>`;
   }
   const all = { name: '*', label: 'Alle Rezepte', count: recipes.length, thumbs: recipes.filter((r) => r.thumbnail).slice(0, 3).map((r) => r.thumbnail) };
@@ -137,7 +159,16 @@ function collectionView() {
   const all = state.coll === '*';
   const coll = collections.find((c) => c.name === state.coll);
   const inCollection = all ? recipes : recipes.filter((r) => r.collection.toLowerCase() === state.coll.toLowerCase());
-  const shown = inCollection.filter((r) => !topRated || (r.rating || 0) >= TOP_RATING).sort(SORTS[sort].compare);
+  // Tags of these recipes, most used first; one spelling per tag.
+  const counts = new Map();
+  inCollection.flatMap((r) => r.tags).forEach((t) => {
+    const k = t.toLowerCase();
+    counts.set(k, { name: counts.get(k)?.name || t, n: (counts.get(k)?.n || 0) + 1 });
+  });
+  const tags = [...counts.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, 'de')).map((t) => t.name);
+  const activeTag = tag && counts.has(tag.toLowerCase()) ? tag : null;
+  const shown = inCollection.filter((r) => (!topRated || (r.rating || 0) >= TOP_RATING) && (!activeTag || hasTag(r, activeTag)))
+    .sort(SORTS[sort].compare);
   const editable = !all && state.coll !== DEFAULT_COLLECTION;
   return html`
     <div class="hd">
@@ -145,9 +176,10 @@ function collectionView() {
       <h2>${all ? 'Alle Rezepte' : state.coll}</h2>
       ${editable ? html`<button class="icon-btn" data-act="collectionMenu" data-id="${coll.id}" title="Sammlung bearbeiten" aria-label="Sammlung bearbeiten">${icon('more')}</button>` : ''}
     </div>
-    ${inCollection.length > 1 ? sortBar() : ''}
+    <div id="imports">${importBanner()}</div>
+    ${inCollection.length > 1 || tags.length ? sortBar(tags) : ''}
     ${shown.length ? shown.map((r) => recipeCard(r, all))
-      : html`<p class="empty">${inCollection.length ? `Keine Rezepte mit ${TOP_RATING} oder 5 Sternen.` : 'Noch keine Rezepte in dieser Sammlung.'}</p>`}
+      : html`<p class="empty">${inCollection.length ? 'Keine Rezepte passen zum Filter.' : 'Noch keine Rezepte in dieser Sammlung.'}</p>`}
     ${addRecipeButton()}`;
 }
 
@@ -193,6 +225,41 @@ on('collectionMenu', (el) => {
       <button class="btn" data-act="renameCollection" data-id="${c.id}">${icon('edit')}Umbenennen</button>
     </div>`);
 });
+// --- Backup: all recipes as one file (decision 0029) --------------------------------------------
+const RESTORE_TIMEOUT_MS = 120000;
+on('backupDialog', () => openDialog(html`
+  <h3>Sichern und wiederherstellen</h3>
+  <p>Alle Rezepte mit Fotos, Bewertungen und Schlagwörtern als eine Datei, z. B. zum Umzug oder als zusätzliche Sicherung. Home-Assistant-Backups enthalten die Rezepte schon.</p>
+  <p class="mut">Beim Wiederherstellen kommen nur Rezepte dazu, die es noch nicht gibt; nichts wird überschrieben.</p>
+  <div class="actions">
+    <a class="btn secondary" href="api/backup" download>${icon('download')}Datei sichern</a>
+    <label class="btn">${icon('upload')}Aus Datei wiederherstellen<input id="bf" type="file" accept="application/json,.json" data-change="restoreBackup" hidden></label>
+  </div>
+  <p id="bm" class="err"></p>
+  <div class="actions"><button class="btn secondary" data-act="closeDialog">Schließen</button></div>`));
+
+on('restoreBackup', async (el) => {
+  const file = el.files[0];
+  el.value = '';
+  if (!file) return;
+  let data;
+  try {
+    data = JSON.parse(await file.text());
+  } catch {
+    $('#bm').textContent = 'Die Datei ist keine Essensplaner-Sicherung.';
+    return;
+  }
+  try {
+    const { added, skipped } = await api('backup', 'POST', data, { timeout: RESTORE_TIMEOUT_MS });
+    closeDialog();
+    await render();
+    toast(`${recipeCount(added)} hinzugefügt${skipped ? `, ${skipped} schon vorhanden` : ''}.`);
+  } catch (e) {
+    if (e.offline) throw e;
+    $('#bm').textContent = e.status === 422 ? 'Die Datei ist keine gültige Essensplaner-Sicherung.' : e.message;
+  }
+});
+
 on('deleteCollection', async (el) => {
   const c = byId(el.dataset.id);
   const moved = c.count ? ` ${recipeCount(c.count)} ${c.count === 1 ? 'wird' : 'werden'} nach „${DEFAULT_COLLECTION}“ verschoben.` : '';

@@ -25,7 +25,8 @@ export async function api(path, method = 'GET', body, { timeout = TIMEOUT_MS } =
   if (!r.ok) {
     // Server errors carry a German "detail" string (validation errors included).
     const detail = (await r.json().catch(() => ({}))).detail;
-    throw new Error(Array.isArray(detail) ? detail.map((x) => x.msg).join('; ') : detail || r.status);
+    // status: callers can react to e.g. 409 (import of a link that is already saved).
+    throw Object.assign(new Error(Array.isArray(detail) ? detail.map((x) => x.msg).join('; ') : detail || r.status), { status: r.status });
   }
   return r.json();
 }
