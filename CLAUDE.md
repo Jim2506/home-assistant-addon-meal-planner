@@ -23,6 +23,7 @@ meal_planner/
   translations/de.yaml     option labels in the HA config UI (German)
   app/main.py              FastAPI app: API, SQLite, shopping-list aggregation
   app/importer.py          Instagram/web page fetch + Claude extraction; also a standalone CLI
+  app/share.py             imports links shared to HA from the Companion app (mobile_app.share)
   app/static/              frontend: index.html, css/app.css, js/ (ES modules, no build step)
   tests/                   pytest suite (not shipped in the image)
 ```

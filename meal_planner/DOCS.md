@@ -17,6 +17,16 @@ Rezepte aus Instagram importieren, im Wochenplaner einplanen und daraus eine Ein
 2. Link einfügen, Sammlung wählen, **Importieren**. Das kann ein Instagram-Beitrag oder eine Rezeptseite sein (z. B. Chefkoch oder ein Foodblog). Rezepte von englischsprachigen Seiten werden ins Deutsche übersetzt.
 3. Klappt der Link nicht (z. B. weil Instagram oder die Seite blockiert), den Beschreibungstext bzw. das Rezept von der Seite kopieren und in das Textfeld einfügen. Der eingefügte Text hat dann Vorrang; der Link wird nur noch als Quelle gespeichert.
 
+### Direkt aus Instagram teilen
+
+Mit der Home-Assistant-App auf dem Handy geht es auch ohne den Essensplaner zu öffnen:
+
+1. In Instagram (oder im Browser, in der Chefkoch-App …) auf **Teilen** tippen.
+2. **Home Assistant** als Ziel wählen (eventuell unter „Mehr“), auf dem iPhone mit **Senden** bestätigen.
+3. Der Essensplaner importiert das Rezept nach „Unsortiert“. Nach etwa einer Minute erscheint in Home Assistant eine Benachrichtigung (Glocke in der Seitenleiste): „Rezept „…“ importiert“ oder der Grund, warum es nicht geklappt hat.
+
+Geteilt werden kann alles mit einem Link. Teilst du etwas ohne Link an Home Assistant, ignoriert der Essensplaner es. Ist das Add-on gerade gestoppt oder startet neu, geht das Geteilte verloren; dann einfach nochmal teilen.
+
 Beim Import werden Zutatennamen vereinheitlicht: Gibt es eine Zutat schon in einem anderen Rezept, wird derselbe Name verwendet (z. B. „Knoblauch“ statt „Knoblauchzehen“). Varianten wie „light“, „fettarm“ oder „Bio“ stehen als Hinweis an der Zutat, nicht im Namen, damit sie auf der Einkaufsliste zusammengefasst werden.
 
 Rezepte, deren Zutaten nur in den Kommentaren stehen („Kommentiere REZEPT“), können nicht importiert werden.
