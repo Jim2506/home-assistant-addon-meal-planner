@@ -5,6 +5,12 @@ configuration:
   model:
     name: Modell
     description: Claude-Modell für die Rezept-Extraktion.
+  instagram_sessionid:
+    name: Instagram-Session-ID
+    description: >-
+      Optional. Wert des Cookies „sessionid“ aus einem Browser, in dem Instagram
+      eingeloggt ist (siehe Dokumentation). Hilft, wenn Instagram Abrufe ohne
+      Login blockiert. Hat Vorrang vor der Cookie-Datei.
   instagram_cookies:
     name: Instagram-Cookies
     description: >-

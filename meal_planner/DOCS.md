@@ -8,7 +8,8 @@ Rezepte aus Instagram importieren, im Wochenplaner einplanen und daraus eine Ein
 |---|---|
 | `anthropic_api_key` | API-Key von Anthropic. Wird für das Auslesen der Rezepte benötigt. |
 | `model` | Claude-Modell für das Auslesen. Standard: `claude-sonnet-5-5`. |
-| `instagram_cookies` | Optional. Pfad zu einer `cookies.txt` (Netscape-Format) eines Browsers, in dem Instagram eingeloggt ist, z. B. `/share/instagram_cookies.txt`. Hilft, wenn Instagram Abrufe ohne Login blockiert. |
+| `instagram_sessionid` | Optional. Instagram-Login für den Import, siehe [Instagram-Login](#instagram-login). |
+| `instagram_cookies` | Optional. Alternative zur Session-ID: Pfad zu einer `cookies.txt` (Netscape-Format) eines Browsers, in dem Instagram eingeloggt ist, z. B. `/share/instagram_cookies.txt`. Ist eine Session-ID eingetragen, hat sie Vorrang. |
 
 ## Rezept importieren
 
@@ -17,6 +18,19 @@ Rezepte aus Instagram importieren, im Wochenplaner einplanen und daraus eine Ein
 3. Klappt der Link nicht (z. B. weil Instagram oder die Seite blockiert), den Beschreibungstext bzw. das Rezept von der Seite kopieren und in das Textfeld einfügen. Der eingefügte Text hat dann Vorrang; der Link wird nur noch als Quelle gespeichert.
 
 Rezepte, deren Zutaten nur in den Kommentaren stehen („Kommentiere REZEPT“), können nicht importiert werden.
+
+## Instagram-Login
+
+Meist klappt der Import ohne Login. Blockiert Instagram Abrufe ohne Login, meldet der Import „Instagram verlangt einen Login“. Dann hilft die Session-ID eines eingeloggten Browsers:
+
+1. Am Computer instagram.com öffnen und einloggen, am besten mit einem Zweitkonto statt dem eigenen.
+2. Entwicklertools öffnen (F12) → **Application** (Chrome/Edge) bzw. **Web-Speicher** (Firefox) → **Cookies** → `https://www.instagram.com`.
+3. Den Wert von `sessionid` kopieren und in der Add-on-Konfiguration bei **Instagram-Session-ID** einfügen, speichern, Add-on neu starten.
+4. Im Browser danach **nicht abmelden**, nur den Tab schließen: Abmelden macht die Session-ID ungültig.
+
+Benutzername und Passwort werden bewusst nicht abgefragt: Instagram reagiert auf Logins von einem Server oft mit Sicherheitsabfragen oder sperrt das Konto.
+
+Die Session-ID gilt meist viele Monate. Sie verfällt, wenn du dich in diesem Browser bei Instagram abmeldest, das Passwort änderst oder Instagram die Sitzung beendet. Dann meldet der Import „Instagram-Login abgelaufen“: Session-ID wie oben neu kopieren. Bis dahin kannst du jederzeit den Beschreibungstext einfügen.
 
 ## Sammlungen
 

@@ -38,7 +38,28 @@ STATIC = os.path.join(os.path.dirname(__file__), "static")
 os.makedirs(THUMBS, exist_ok=True)
 
 
-COOKIES = (OPTS.get("instagram_cookies") or "").strip() or None
+SESSION_COOKIES = f"{BASE}/instagram_session.txt"  # generated from the instagram_sessionid option
+
+
+def instagram_login(opts):
+    """Cookie file for Instagram fetches, and a German note when the configured login can't be used.
+
+    The session ID option wins over a cookies.txt path; it is written to SESSION_COOKIES for yt-dlp.
+    """
+    sid = (opts.get("instagram_sessionid") or "").strip()
+    if sid:
+        try:
+            return importer.write_session_cookies(sid, SESSION_COOKIES), None
+        except ValueError as e:
+            return None, str(e)
+    if os.path.exists(SESSION_COOKIES):  # option was cleared: don't keep the session around
+        os.remove(SESSION_COOKIES)
+    path = (opts.get("instagram_cookies") or "").strip()
+    if not path:
+        return None, None
+    if os.path.isfile(path):
+        return path, None
+    return None, f"Cookie-Datei {path} nicht gefunden"
 
 
 @contextmanager
@@ -271,8 +292,8 @@ def import_recipe(b: ImportIn):
     if not (b.url or b.caption):
         raise HTTPException(400, "Link oder Beschreibungstext nötig")
     try:
-        cookies = COOKIES if COOKIES and os.path.isfile(COOKIES) else None
-        r = importer.import_one(b.url, b.caption, cookies)
+        cookies, note = instagram_login(OPTS)
+        r = importer.import_one(b.url, b.caption, cookies, cookie_note=note)
     except Exception as e:
         raise HTTPException(422, str(e))
     with tx() as c:
