@@ -606,3 +606,41 @@ def test_shopping_items_carry_ingredient_notes(client):
                                             "ingredients": [{"name": "Schmelzkäse", "amount": 100, "unit": "g", "note": "light"}]}).json()["id"]
     client.post("/api/shopping/recipes", json={"recipe_id": rid})
     assert [(i["name"], i["note"]) for i in client.get("/api/shopping").json()["items"]] == [("Schmelzkäse", "light")]
+
+
+JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 100
+
+
+def test_photo_upload_replace_and_remove(client, make_recipe):
+    rid = make_recipe("Suppe")
+    r = client.put(f"/api/recipes/{rid}/photo", content=JPEG, headers={"Content-Type": "image/jpeg"})
+    assert r.status_code == 200
+    url = r.json()["thumbnail"]
+    assert url.startswith(f"thumbs/{rid}.jpg?v=")
+    assert client.get(f"/api/recipes/{rid}").json()["thumbnail"] == url
+    assert open(f"{main.THUMBS}/{rid}.jpg", "rb").read() == JPEG  # served under /thumbs (tests use a temp dir)
+
+    url2 = client.put(f"/api/recipes/{rid}/photo", content=JPEG + b"x", headers={"Content-Type": "image/jpeg"}).json()["thumbnail"]
+    assert url2 != url  # new URL, so phones don't show the cached old picture
+
+    assert client.delete(f"/api/recipes/{rid}/photo").json() == {"thumbnail": None}
+    assert client.get(f"/api/recipes/{rid}").json()["thumbnail"] is None
+    assert not os.path.exists(f"{main.THUMBS}/{rid}.jpg")
+
+
+def test_photo_validation(client, make_recipe, monkeypatch):
+    rid = make_recipe("Suppe")
+    r = client.put(f"/api/recipes/{rid}/photo", content=b"<html>", headers={"Content-Type": "image/jpeg"})
+    assert (r.status_code, r.json()["detail"]) == (415, "Das Foto muss ein JPEG-Bild sein.")
+    monkeypatch.setattr(main, "PHOTO_MAX_BYTES", 10)
+    r = client.put(f"/api/recipes/{rid}/photo", content=JPEG, headers={"Content-Type": "image/jpeg"})
+    assert (r.status_code, r.json()["detail"]) == (413, "Das Foto ist zu groß (höchstens 5 MB).")
+    assert client.put("/api/recipes/999/photo", content=JPEG).status_code == 404
+    assert client.delete("/api/recipes/999/photo").status_code == 404
+
+
+def test_editor_save_keeps_own_photo(client, make_recipe):
+    rid = make_recipe("Suppe")
+    url = client.put(f"/api/recipes/{rid}/photo", content=JPEG, headers={"Content-Type": "image/jpeg"}).json()["thumbnail"]
+    client.put(f"/api/recipes/{rid}", json={"title": "Suppe 2", "servings": 2, "collection": "Unsortiert", "ingredients": [], "steps": []})
+    assert client.get(f"/api/recipes/{rid}").json()["thumbnail"] == url

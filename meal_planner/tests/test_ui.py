@@ -596,3 +596,41 @@ def test_put_recipe_on_list_from_detail(open_page, client):
     expect(pg.locator("#toast")).to_contain_text("Auf der Einkaufsliste")
     pg.click("#toast >> text=Ansehen")
     expect(pg.locator("details summary")).to_have_text("Für 1 Rezept")
+
+
+def png(width=40, height=30):
+    """A small red PNG, built by hand (no image library needed)."""
+    import struct
+    import zlib
+    chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    rows = b"".join(b"\x00" + b"\xff\x00\x00" * width for _ in range(height))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def test_own_photo_for_a_recipe(open_page, client):
+    rid = seed_recipe(client, "Linsensuppe", collection="Mittag")
+    pg = open_page()
+    pg.locator(".tile", has_text="Mittag").click()
+    pg.locator(".card").click()
+    expect(pg.locator(".hero .ph")).to_have_text("L")
+    pg.click("dialog [aria-label=Bearbeiten]")
+    expect(pg.locator("#ep-remove")).to_be_hidden()
+    pg.set_input_files("#ef", files=[{"name": "suppe.png", "mimeType": "image/png", "buffer": png()}])
+    expect(pg.locator("#ep img")).to_have_attribute("src", re.compile("^blob:"))
+    expect(pg.locator("#ep-remove")).to_be_visible()
+    pg.click("dialog >> text=Speichern")
+
+    expect(pg.locator(".hero img")).to_have_attribute("src", re.compile(rf"^thumbs/{rid}\.jpg\?v=\d+$"))
+    with open(f"{main.THUMBS}/{rid}.jpg", "rb") as f:
+        assert f.read(3) == b"\xff\xd8\xff"  # converted to JPEG in the browser
+    pg.click("dialog [aria-label=Schließen]")
+    expect(pg.locator(".card img")).to_have_count(1)
+
+    pg.locator(".card").click()
+    pg.click("dialog [aria-label=Bearbeiten]")
+    pg.click("#ep-remove")
+    expect(pg.locator("#ep .ph")).to_have_text("L")
+    pg.click("dialog >> text=Speichern")
+    expect(pg.locator(".hero .ph")).to_have_text("L")
+    assert client.get(f"/api/recipes/{rid}").json()["thumbnail"] is None

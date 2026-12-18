@@ -124,11 +124,58 @@ function ingredientRow(i = {}) {
 on('addIngredient', () => ingredientRow());
 on('removeIngredient', (el) => el.closest('.ing').remove());
 
+// --- Photo: chosen in the editor, uploaded on save ----------------------------------------------
+// null: unchanged, a Blob: new photo, 'remove': delete the current one.
+let photoChange = null;
+const PHOTO_MAX_PX = 1600;
+const PHOTO_TIMEOUT_MS = 30000;
+
+// Any image the browser can open (iPhone HEIC included), scaled down and re-encoded as JPEG.
+async function shrinkPhoto(file) {
+  const img = await createImageBitmap(file).catch(() => null);
+  if (!img) throw new Error('Das Bild lässt sich nicht öffnen.');
+  const scale = Math.min(1, PHOTO_MAX_PX / Math.max(img.width, img.height));
+  const canvas = Object.assign(document.createElement('canvas'), { width: Math.round(img.width * scale), height: Math.round(img.height * scale) });
+  canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+  return new Promise((resolve, reject) => canvas.toBlob(
+    (b) => (b ? resolve(b) : reject(new Error('Das Bild lässt sich nicht umwandeln.'))), 'image/jpeg', 0.85));
+}
+
+const photoPreview = (src, title) => (src ? html`<img src="${src}" alt="">` : placeholder(title));
+
+on('photoPicked', async (el) => {
+  const file = el.files[0];
+  el.value = ''; // the same file can be picked again
+  if (!file) return;
+  photoChange = await shrinkPhoto(file);
+  $('#ep').innerHTML = String(photoPreview(URL.createObjectURL(photoChange)));
+  $('#ep-remove').hidden = false;
+});
+on('removePhoto', (el) => {
+  photoChange = 'remove';
+  $('#ep').innerHTML = String(photoPreview(null, $('#et').value));
+  el.hidden = true;
+});
+
+async function savePhoto(id) {
+  if (photoChange instanceof Blob) await api(`recipes/${id}/photo`, 'PUT', photoChange, { timeout: PHOTO_TIMEOUT_MS });
+  else if (photoChange === 'remove') await api(`recipes/${id}/photo`, 'DELETE');
+  photoChange = null;
+}
+
 async function editRecipe(id) {
   const [, collections, r] = await Promise.all([loadMeta(), api('collections'), id ? api('recipes/' + id) : null]);
-  const v = r || { title: '', servings: 2, collection: currentCollection(), source_url: '', ingredients: [], steps: [] };
+  const v = r || { title: '', servings: 2, collection: currentCollection(), source_url: '', ingredients: [], steps: [], thumbnail: null };
+  photoChange = null;
   openDialog(html`
     <h3>${id ? 'Rezept bearbeiten' : 'Neues Rezept'}</h3>
+    <div class="photo">
+      <div id="ep">${photoPreview(v.thumbnail, v.title)}</div>
+      <div class="photo-actions">
+        <label class="btn secondary">${icon('camera')}Foto wählen<input id="ef" type="file" accept="image/*" data-change="photoPicked" hidden></label>
+        <button class="btn danger" id="ep-remove" data-act="removePhoto" ${v.thumbnail ? '' : html`hidden`}>${icon('delete')}Entfernen</button>
+      </div>
+    </div>
     <label>Titel<input id="et" value="${v.title}"></label>
     <div class="two">
       <label>Portionen<input id="es" type="number" min="1" max="100" value="${v.servings}"></label>
@@ -180,6 +227,13 @@ on('saveRecipe', async (el) => {
   const id = el.dataset.id;
   try {
     const saved = await api(id ? 'recipes/' + id : 'recipes', id ? 'PUT' : 'POST', body);
+    el.dataset.id = saved.id; // saving again (photo upload failed) must not create a second recipe
+    try {
+      await savePhoto(saved.id);
+    } catch (e) {
+      if (!e.offline) e.message = 'Rezept gespeichert, das Foto aber nicht: ' + e.message;
+      throw e;
+    }
     await render();
     await showRecipe(saved.id);
   } catch (e) {

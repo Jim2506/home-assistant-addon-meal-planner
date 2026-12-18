@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.0
+
+- Add your own photo to a recipe in the editor (camera or gallery), or replace or remove the imported picture.
+
 ## 0.12.0
 
 - The shopping list can appear as a to-do list in Home Assistant (new option `todo_entity`): use it in the HA app, on dashboards, in widgets and by voice with Assist. Checking off and adding items works in both directions.

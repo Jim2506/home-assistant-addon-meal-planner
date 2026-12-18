@@ -4,6 +4,7 @@ import logging
 import mimetypes
 import os
 import sqlite3
+import time
 from collections import Counter
 from contextlib import asynccontextmanager, contextmanager
 from datetime import date, timedelta
@@ -429,6 +430,41 @@ def rate_recipe(rid: int, b: RatingIn):
         if not c.execute("UPDATE recipes SET rating=? WHERE id=?", (b.rating, rid)).rowcount:
             raise HTTPException(404, "Rezept nicht gefunden")
     return {"id": rid, "rating": b.rating}
+
+
+PHOTO_MAX_BYTES = 5 * 1024 * 1024
+
+
+@app.put("/api/recipes/{rid}/photo")
+async def set_photo(rid: int, request: Request):
+    """Own photo for a recipe: the raw JPEG as body (the frontend scales and converts it).
+    Replaces the imported picture. The ?v= in the stored URL makes phones load the new file."""
+    if not q("SELECT id FROM recipes WHERE id=?", rid):
+        raise HTTPException(404, "Rezept nicht gefunden")
+    data = await request.body()
+    if len(data) > PHOTO_MAX_BYTES:
+        raise HTTPException(413, "Das Foto ist zu groß (höchstens 5 MB).")
+    if not data.startswith(b"\xff\xd8\xff"):
+        raise HTTPException(415, "Das Foto muss ein JPEG-Bild sein.")
+    tmp = f"{THUMBS}/{rid}.jpg.tmp"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, f"{THUMBS}/{rid}.jpg")
+    url = f"thumbs/{rid}.jpg?v={time.time_ns() // 1_000_000}"
+    q("UPDATE recipes SET thumbnail=? WHERE id=?", url, rid)
+    return {"thumbnail": url}
+
+
+@app.delete("/api/recipes/{rid}/photo")
+def del_photo(rid: int):
+    if not q("SELECT id FROM recipes WHERE id=?", rid):
+        raise HTTPException(404, "Rezept nicht gefunden")
+    q("UPDATE recipes SET thumbnail=NULL WHERE id=?", rid)
+    try:
+        os.remove(f"{THUMBS}/{rid}.jpg")
+    except OSError:
+        pass
+    return {"thumbnail": None}
 
 
 @app.delete("/api/recipes/{rid}")

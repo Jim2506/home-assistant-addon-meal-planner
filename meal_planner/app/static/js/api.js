@@ -7,13 +7,15 @@ const TIMEOUT_MS = 8000; // short, so the shopping list falls back to its offlin
 const offlineError = () => Object.assign(new Error('Keine Verbindung zu Home Assistant'), { offline: true });
 
 // timeout: override for slow calls (recipe import fetches the post and asks the model).
+// A Blob body (photo upload) is sent as is, with its own type; anything else as JSON.
 export async function api(path, method = 'GET', body, { timeout = TIMEOUT_MS } = {}) {
+  const blob = body instanceof Blob;
   let r;
   try {
     r = await fetch('api/' + path, {
       method,
-      headers: { 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: { 'Content-Type': blob ? body.type : 'application/json' },
+      body: body === undefined || blob ? body : JSON.stringify(body),
       signal: AbortSignal.timeout(timeout),
     });
   } catch {
