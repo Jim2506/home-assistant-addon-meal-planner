@@ -9,6 +9,7 @@ HA sidebar tab (ingress iframe)
                                                   ├─ images  /data/thumbs/<recipe_id>.jpg
                                                   └─ importer.py
                                                        ├─ yt-dlp / instaloader / HTML og-tags ─▶ Instagram
+                                                       ├─ recipe-scrapers / page text ─▶ recipe web pages
                                                        └─ Anthropic Messages API (tool use) ─▶ structured recipe
 ```
 
@@ -71,4 +72,8 @@ Single file `app/static/index.html`, no build step. Three tabs: Planer (🛒 per
 
 ## Import pipeline
 
-See [0004](decisions/0004-import-pipeline.md).
+`importer.import_one()` routes: pasted text → directly to the LLM; Instagram URL → caption fetch ([0004](decisions/0004-import-pipeline.md)); other URL → schema.org via `recipe-scrapers`, else visible page text ([0008](decisions/0008-web-page-import.md)). All paths end in `extract_recipe()` (forced tool call) so every recipe has the same German, structured shape.
+
+## Tests
+
+`meal_planner/tests/`, run with `pytest` from `meal_planner/`. `conftest.py` gives every test a fresh SQLite file and blocks network and LLM calls; tests stub what they need. `pytest -m live` runs the opt-in tests against the real Anthropic API.

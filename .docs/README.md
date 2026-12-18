@@ -10,6 +10,7 @@
   - [0005: Tech stack](decisions/0005-tech-stack.md)
   - [0006: Continue the custom add-on (Mealie re-evaluated)](decisions/0006-continue-custom-addon.md)
   - [0007: Per-recipe shopping list](decisions/0007-per-recipe-shopping-list.md)
+  - [0008: Import from recipe web pages](decisions/0008-web-page-import.md)
 
 ## Origin
 

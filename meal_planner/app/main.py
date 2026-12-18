@@ -22,9 +22,11 @@ if OPTS.get("model"):
     os.environ["ANTHROPIC_MODEL"] = OPTS["model"]
 from app import importer  # noqa: E402
 
-BASE = "/data" if os.path.isdir("/data") else "."
+# MEAL_PLANNER_DATA overrides the data folder (tests, local dev); in HA it is /data.
+BASE = os.environ.get("MEAL_PLANNER_DATA") or ("/data" if os.path.isdir("/data") else ".")
 DB = f"{BASE}/meal_planner.db"
 THUMBS = f"{BASE}/thumbs"
+STATIC = os.path.join(os.path.dirname(__file__), "static")
 os.makedirs(THUMBS, exist_ok=True)
 
 
@@ -70,10 +72,14 @@ def ensure_column(c, table, column, ddl):
         run(c, f"ALTER TABLE {table} ADD COLUMN {ddl}")
 
 
-with tx() as _c:
-    for stmt in SCHEMA:
-        run(_c, stmt)
-    ensure_column(_c, "shopping", "cleared", "cleared INTEGER DEFAULT 0")
+def init_db():
+    with tx() as c:
+        for stmt in SCHEMA:
+            run(c, stmt)
+        ensure_column(c, "shopping", "cleared", "cleared INTEGER DEFAULT 0")
+
+
+init_db()
 
 
 class ImportIn(BaseModel):
@@ -354,4 +360,4 @@ def check(iid: int, b: CheckIn):
 
 
 app.mount("/thumbs", StaticFiles(directory=THUMBS), name="thumbs")
-app.mount("/", StaticFiles(directory="app/static", html=True), name="static")
+app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")

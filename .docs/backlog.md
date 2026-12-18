@@ -5,7 +5,7 @@
 From [decision 0006](decisions/0006-continue-custom-addon.md), in order:
 
 1. [x] **Shopping list per recipe**: done, see [0007](decisions/0007-per-recipe-shopping-list.md).
-2. [ ] **Web page import**: `recipe-scrapers` (schema.org/JSON-LD), LLM fallback on page text.
+2. [x] **Web page import**: done, see [0008](decisions/0008-web-page-import.md).
 3. [ ] **Manual recipe entry and editing.**
 4. [ ] **Offline-tolerant shopping list**: local cache, queued check-offs.
 5. [ ] **Collections grid** with "create collection"; recipe search.
@@ -22,7 +22,8 @@ Roughly by priority.
 
 - **yt-dlp is frozen at image build time.** Instagram extraction breaks regularly; updates only arrive with a version bump. Consider `yt-dlp -U` at container start.
 - **instaloader without login can stall** for minutes on rate limits. Lower `max_connection_attempts` or drop it. It also ignores the cookies option.
-- **LLM edge cases:** `extract_recipe` raises a bare `StopIteration` if no tool call is returned, and doesn't check `stop_reason == "max_tokens"` (truncated recipe).
+- **Redirects go unnoticed:** a recipe site redirecting a dead link to another recipe imports that other recipe; `source_url` keeps the entered URL. Store the final URL and/or show it before saving.
+- **JavaScript-only or bot-protected pages** can't be fetched; only pasting the text helps.
 - **Recipes with fewer than 3 ingredients are rejected** (`importer.import_one`). Could become a warning.
 
 ## Recipes
@@ -38,6 +39,6 @@ Roughly by priority.
 
 ## Engineering
 
-- No automated tests.
+- Tests cover API, shopping rules and importer offline; there is no CI yet, and the UI is untested (no browser tests).
 - Only additive migrations (`ensure_column()` in `main.py`); no versioned migrations for renames or data changes.
 - `requirements.txt` is unpinned (reproducibility vs. fresh yt-dlp).

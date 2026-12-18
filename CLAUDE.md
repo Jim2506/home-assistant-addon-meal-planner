@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Home Assistant add-on repository. One add-on: **Essensplaner** in [meal_planner/](meal_planner/). It imports recipes from Instagram links (LLM extraction into structured German recipes), plans them in a weekly planner, and builds a shopping list that is checked off on the phone while shopping.
+Home Assistant add-on repository. One add-on: **Essensplaner** in [meal_planner/](meal_planner/). It imports recipes from Instagram links, recipe web pages or pasted text (LLM extraction into structured German recipes), plans them in a weekly planner, and builds a shopping list that is checked off on the phone while shopping.
 
 Architecture, data model and API: [.docs/architecture.md](.docs/architecture.md). Decisions: [.docs/decisions/](.docs/decisions/). Known gaps: [.docs/backlog.md](.docs/backlog.md).
 
@@ -16,12 +16,14 @@ Architecture, data model and API: [.docs/architecture.md](.docs/architecture.md)
 repository.yaml            HA add-on repository manifest
 meal_planner/
   config.yaml              add-on manifest (slug, ingress, options schema, version)
-  Dockerfile, requirements.txt
+  Dockerfile, requirements.txt, requirements-dev.txt (adds pytest)
+  pytest.ini
   DOCS.md                  shown in HA's Documentation tab (German)
   translations/de.yaml     option labels in the HA config UI (German)
   app/main.py              FastAPI app: API, SQLite, shopping-list aggregation
-  app/importer.py          Instagram caption fetch + Claude extraction; also a standalone CLI
+  app/importer.py          Instagram/web page fetch + Claude extraction; also a standalone CLI
   app/static/index.html    whole frontend: one file, vanilla JS, no build step
+  tests/                   pytest suite (not shipped in the image)
 ```
 
 ## Home Assistant rules
@@ -36,12 +38,22 @@ meal_planner/
 
 ```sh
 cd meal_planner
-pip install -r requirements.txt
-ANTHROPIC_API_KEY=... uvicorn app.main:app --port 8099   # outside HA, data goes to ./meal_planner.db and ./thumbs (gitignored)
-python -m app.importer "https://www.instagram.com/reel/XXXX/"   # test the import pipeline alone
+pip install -r requirements-dev.txt
+ANTHROPIC_API_KEY=... uvicorn app.main:app --port 8099   # outside HA; data goes to ./ (gitignored) or $MEAL_PLANNER_DATA
+python -m app.importer "https://www.instagram.com/reel/XXXX/"   # test the import pipeline alone (also web URLs)
 ```
 
-There is no test suite yet. Verify API changes with FastAPI's `TestClient`, stubbing `importer.extract_recipe` to avoid API calls. Delete the generated `meal_planner.db`/`thumbs/` afterwards.
+## Tests
+
+```sh
+cd meal_planner
+pytest              # offline: API, shopping rules, importer (~5 s)
+pytest -m live      # opt-in, calls the real Anthropic API (needs ANTHROPIC_API_KEY, costs money)
+```
+
+- Every behaviour change comes with tests. API behaviour goes in `tests/test_api.py`, pure shopping rules in `tests/test_shopping_logic.py`, import logic in `tests/test_importer.py`.
+- `tests/conftest.py` isolates each test (temp DB via `main.DB`/`main.init_db()`) and **blocks network and LLM calls**; stub `importer.extract_recipe`, `fetch_page`, `fetch_caption` etc. explicitly with `monkeypatch`.
+- Tests are not part of the Docker image (`Dockerfile` copies only `app/`).
 
 ## Docs upkeep
 

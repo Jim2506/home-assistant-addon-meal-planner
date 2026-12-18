@@ -1,6 +1,6 @@
 # Home Assistant Add-ons: Meal Planner
 
-Home Assistant add-on repository containing **Essensplaner** (`meal_planner/`): import recipes from Instagram links, plan them in a weekly planner, and generate a shopping list that can be checked off on the go via the HA sidebar.
+Home Assistant add-on repository containing **Essensplaner** (`meal_planner/`): import recipes from Instagram links, recipe web pages or pasted text, plan them in a weekly planner, and generate a shopping list that can be checked off on the go via the HA sidebar.
 
 The UI is German; code and developer docs are English. See [CLAUDE.md](CLAUDE.md) for conventions and [.docs/](.docs/README.md) for architecture and decisions.
 

@@ -72,7 +72,7 @@ async function showRec(id,s){const r=await api('recipes/'+id),sv=s||r.servings,f
 // From the collections: put a recipe on the list without planning it
 async function listRec(id){await api('shopping/recipes','POST',{recipe_id:id});dlg('<p>Das Rezept ist jetzt auf der Einkaufsliste.</p><button onclick="dlg()">OK</button>')}
 async function delRec(id){if(confirm('Rezept löschen?')){await api('recipes/'+id,'DELETE');render()}}
-function impDlg(){dlg(`<h3>Rezept hinzufügen</h3><input id="u" placeholder="Instagram-Link"><textarea id="c" rows="4" placeholder="Optional: Beschreibungstext einfügen, falls der Link nicht klappt"></textarea><input id="k" placeholder="Sammlung" value="${coll=='Alle'?'Unsortiert':esc(coll)}"><p id="m"></p><button id="ib" onclick="imp()">Importieren</button> <button class="g" onclick="dlg()">Abbrechen</button>`)}
+function impDlg(){dlg(`<h3>Rezept hinzufügen</h3><input id="u" placeholder="Link (Instagram oder Rezeptseite)"><textarea id="c" rows="4" placeholder="Optional: Beschreibungstext einfügen, falls der Link nicht klappt"></textarea><input id="k" placeholder="Sammlung" value="${coll=='Alle'?'Unsortiert':esc(coll)}"><p id="m"></p><button id="ib" onclick="imp()">Importieren</button> <button class="g" onclick="dlg()">Abbrechen</button>`)}
 async function imp(){const m=$('#m');m.textContent='Importiere … (kann bis zu einer Minute dauern)';$('#ib').disabled=true;
  try{await api('recipes/import','POST',{url:$('#u').value.trim()||null,caption:$('#c').value.trim()||null,collection:$('#k').value.trim()||'Unsortiert'});dlg();render()}
  catch(e){m.textContent='Fehlgeschlagen: '+e.message;$('#ib').disabled=false}}

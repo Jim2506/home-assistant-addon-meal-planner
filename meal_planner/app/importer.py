@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Instagram recipe import: link -> structured recipe JSON in German.
+"""Recipe import: Instagram link, recipe web page or pasted text -> structured recipe JSON in German.
 
 Used by the add-on (app.main) and runnable standalone for testing.
 Error messages raised here are shown in the UI, so they are German.
@@ -10,6 +10,7 @@ Setup:
 
 Usage (from the add-on folder):
   python -m app.importer "https://www.instagram.com/reel/XXXX/"
+  python -m app.importer "https://www.chefkoch.de/rezepte/..."  # any recipe web page
   python -m app.importer URL --cookies cookies.txt     # if Instagram blocks
   python -m app.importer --caption-file caption.txt    # test only the LLM step
   python -m app.importer --batch links.txt             # reliability test
@@ -23,6 +24,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from urllib.parse import urljoin, urlparse
 
 import requests
 
@@ -41,7 +43,7 @@ UNITS = ["g", "kg", "ml", "l", "EL", "TL", "Stk.", "Prise", "Bund", "Dose", "Pac
 # towards German output. See .docs/decisions/0002-language.md.
 RECIPE_TOOL = {
     "name": "save_recipe",
-    "description": "Speichert das aus dem Instagram-Text extrahierte Rezept.",
+    "description": "Speichert das aus dem Text extrahierte Rezept.",
     "input_schema": {
         "type": "object",
         "properties": {
@@ -75,7 +77,7 @@ RECIPE_TOOL = {
     },
 }
 
-SYSTEM = f"""Du extrahierst Kochrezepte aus Instagram-Beschreibungstexten und gibst sie auf Deutsch strukturiert zurück.
+SYSTEM = f"""Du extrahierst Kochrezepte aus Instagram-Beschreibungstexten, aus Rezeptdaten von Webseiten oder aus dem Text von Rezept-Webseiten und gibst sie auf Deutsch strukturiert zurück.
 Regeln:
 - Erfinde nichts. Nur Zutaten und Schritte, die im Text stehen oder sich eindeutig daraus ergeben. Fehlt eine Menge, ist amount null.
 - Ist der Text auf einer anderen Sprache, übersetze ins Deutsche.
@@ -83,10 +85,19 @@ Regeln:
 - Stehen keine Zutaten im Text (z. B. 'Rezept in den Kommentaren', 'Kommentiere REZEPT'), setze recipe_found auf false.
 - Mengen metrisch. Stückware als 'Stk.' mit dem Zählwort im Namen (z. B. 3 Stk. 'Knoblauchzehen').
 - Mengen beziehen sich auf die im Text genannte Portionszahl.
+- Bei Seitentext von Webseiten: nur das Hauptrezept übernehmen; Navigation, Kommentare, Werbung und weitere Rezeptvorschläge ignorieren.
 - Kategorie je Zutat aus: {', '.join(CATEGORIES)}."""
 
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/124.0 Safari/537.36")
+
+
+PAGE_TEXT_LIMIT = 20000  # chars of visible page text sent to the model in the fallback
+
+
+def is_instagram(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "instagram.com" or host.endswith(".instagram.com")
 
 
 def shortcode(url):
@@ -149,7 +160,69 @@ def fetch_caption(url, cookies=None):
     raise RuntimeError(" | ".join(errors))
 
 
-# --- Step 2: caption -> structured German recipe -----------------------------
+# --- Step 1b: recipe web pages -------------------------------------------------
+
+def fetch_page(url):
+    if urlparse(url).scheme not in ("http", "https"):
+        raise RuntimeError("Nur http(s)-Links werden unterstützt")
+    try:
+        r = requests.get(url, headers={"User-Agent": UA, "Accept-Language": "de-DE,de;q=0.9"}, timeout=30)
+        r.raise_for_status()
+    except requests.RequestException as e:
+        raise RuntimeError(f"Seite nicht abrufbar: {e}") from e
+    if "charset" not in r.headers.get("Content-Type", "").lower():
+        r.encoding = r.apparent_encoding  # requests would assume ISO-8859-1 for text/html
+    return r.text
+
+
+def via_schema(html_text, url):
+    """schema.org Recipe data (JSON-LD/microdata) via recipe-scrapers, rendered as plain text for the model."""
+    from recipe_scrapers import scrape_html
+    s = scrape_html(html_text, org_url=url, supported_only=False)
+
+    def get(field):
+        try:
+            return getattr(s, field)()
+        except Exception:  # recipe-scrapers raises per missing field
+            return None
+
+    ingredients = get("ingredients") or []
+    if not ingredients:
+        raise RuntimeError("keine Zutaten in den Rezeptdaten")
+    lines = [f"Titel: {get('title') or ''}", f"Portionen: {get('yields') or 'unbekannt'}", "", "Zutaten:"]
+    lines += [f"- {i}" for i in ingredients]
+    lines += ["", "Zubereitung:"] + [f"{n}. {x}" for n, x in enumerate(get("instructions_list") or [], 1)]
+    image = get("image")
+    return {"caption": "\n".join(lines), "author": get("site_name") or urlparse(url).hostname or "",
+            "thumbnail": urljoin(url, image) if image else None}
+
+
+def via_page_text(html_text, url):
+    """Fallback without structured data: the page's visible text."""
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(html_text, "html.parser")
+    og = soup.find("meta", attrs={"property": "og:image"})
+    for tag in soup(["script", "style", "noscript", "svg", "nav", "footer", "aside", "form"]):
+        tag.decompose()
+    lines = (ln.strip() for ln in soup.get_text("\n").splitlines())
+    text = "\n".join(ln for ln in lines if ln)
+    if len(text) < 200:
+        raise RuntimeError("Seite enthält kaum Text (evtl. nur per JavaScript geladen)")
+    return {"caption": text[:PAGE_TEXT_LIMIT], "author": urlparse(url).hostname or "",
+            "thumbnail": urljoin(url, og["content"]) if og and og.get("content") else None}
+
+
+def fetch_web(url):
+    html_text = fetch_page(url)
+    try:
+        res, method = via_schema(html_text, url), "schema.org"
+    except Exception:  # no or unusable structured data
+        res, method = via_page_text(html_text, url), "seitentext"
+    res["method"] = method
+    return res
+
+
+# --- Step 2: text -> structured German recipe ---------------------------------
 
 def extract_recipe(caption, author=""):
     import anthropic
@@ -159,9 +232,14 @@ def extract_recipe(caption, author=""):
         system=SYSTEM,
         tools=[RECIPE_TOOL],
         tool_choice={"type": "tool", "name": "save_recipe"},
-        messages=[{"role": "user", "content": f"Autor: {author or 'unbekannt'}\n\nBeschreibungstext:\n{caption}"}],
+        messages=[{"role": "user", "content": f"Quelle: {author or 'unbekannt'}\n\nText:\n{caption}"}],
     )
-    return next(b.input for b in msg.content if b.type == "tool_use")
+    if msg.stop_reason == "max_tokens":
+        raise RuntimeError("Antwort des Modells abgeschnitten (Rezept zu lang)")
+    tool = next((b for b in msg.content if b.type == "tool_use"), None)
+    if tool is None:
+        raise RuntimeError("Modell hat kein Rezept geliefert")
+    return tool.input
 
 
 def import_one(url=None, caption=None, cookies=None):
@@ -174,14 +252,16 @@ def import_one(url=None, caption=None, cookies=None):
                 meta["thumbnail"] = via_html(url).get("thumbnail")
             except Exception:
                 pass
-    elif url:
+    elif url and is_instagram(url):
         meta = fetch_caption(url, cookies)
+    elif url:
+        meta = fetch_web(url)
     else:
         raise RuntimeError("Link oder Beschreibungstext nötig")
     recipe = extract_recipe(meta["caption"], meta["author"])
     recipe.update(source_url=url, thumbnail=meta["thumbnail"], fetch_method=meta["method"])
     if not recipe.get("recipe_found"):
-        raise RuntimeError("kein Rezept im Text: " + recipe.get("missing_reason", "?"))
+        raise RuntimeError("kein Rezept im Text: " + (recipe.get("missing_reason") or "?"))
     if len(recipe["ingredients"]) < 3:
         raise RuntimeError(f"nur {len(recipe['ingredients'])} Zutaten erkannt")
     return recipe

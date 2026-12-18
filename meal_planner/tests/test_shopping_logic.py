@@ -1,0 +1,55 @@
+"""Unit tests for shopping-list aggregation rules (no HTTP)."""
+import json
+
+import pytest
+
+from app.main import aggregate, needs_more
+
+
+def entry(wanted, recipe_servings, *ings):
+    return {"ps": wanted, "rs": recipe_servings,
+            "ingredients": json.dumps([{"name": n, "amount": a, "unit": u, "category": "Sonstiges"} for n, a, u in ings])}
+
+
+def test_scales_to_wanted_servings():
+    agg = aggregate([entry(4, 2, ("Zwiebel", 1, "Stk."))])
+    assert agg[("zwiebel", "Stk.")]["amount"] == 2
+
+
+def test_converts_kg_and_l_to_base_units_before_summing():
+    agg = aggregate([entry(2, 2, ("Mehl", 0.5, "kg")), entry(2, 2, ("Mehl", 250, "g")), entry(2, 2, ("Milch", 1, "l"))])
+    assert agg[("mehl", "g")]["amount"] == 750
+    assert agg[("milch", "ml")]["amount"] == 1000
+
+
+def test_merges_case_insensitively_and_keeps_first_spelling():
+    agg = aggregate([entry(2, 2, ("Zwiebel ", 1, "Stk.")), entry(2, 2, ("zwiebel", 2, "Stk."))])
+    assert list(agg) == [("zwiebel", "Stk.")]
+    assert agg[("zwiebel", "Stk.")] == {"name": "Zwiebel", "amount": 3, "unit": "Stk.", "category": "Sonstiges"}
+
+
+def test_different_units_stay_separate():
+    agg = aggregate([entry(2, 2, ("Salz", 1, "TL")), entry(2, 2, ("Salz", None, None))])
+    assert set(agg) == {("salz", "TL"), ("salz", None)}
+    assert agg[("salz", None)]["amount"] is None
+
+
+def test_missing_category_falls_back():
+    e = {"ps": 1, "rs": 1, "ingredients": json.dumps([{"name": "X", "amount": 1, "unit": "g"}])}
+    assert aggregate([e])[("x", "g")]["category"] == "Sonstiges"
+
+
+def test_missing_servings_count_as_factor_one():
+    assert aggregate([entry(None, None, ("Ei", 2, "Stk."))])[("ei", "Stk.")]["amount"] == 2
+
+
+@pytest.mark.parametrize("old,new,expected", [
+    (2, 2, False),
+    (2, 1, False),
+    (2, 3, True),
+    (None, 1, True),
+    (2, None, False),
+    (None, None, False),
+])
+def test_needs_more(old, new, expected):
+    assert needs_more(old, new) is expected

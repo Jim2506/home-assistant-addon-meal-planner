@@ -2,6 +2,7 @@
 
 - **Status:** accepted
 - **Date:** 2026-12 (pipeline), 2026-12-18 (caption precedence, cookies option)
+- **Extended by:** [0008](0008-web-page-import.md) (web pages)
 
 ## Context
 

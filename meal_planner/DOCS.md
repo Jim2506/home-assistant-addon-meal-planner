@@ -13,8 +13,8 @@ Rezepte aus Instagram importieren, im Wochenplaner einplanen und daraus eine Ein
 ## Rezept importieren
 
 1. Reiter **Sammlungen** → **+ Rezept hinzufügen**
-2. Instagram-Link einfügen, Sammlung wählen, **Importieren**
-3. Klappt der Link nicht (z. B. weil Instagram blockiert), den Beschreibungstext des Beitrags kopieren und in das Textfeld einfügen. Der eingefügte Text hat dann Vorrang; der Link wird nur noch als Quelle gespeichert.
+2. Link einfügen, Sammlung wählen, **Importieren**. Das kann ein Instagram-Beitrag oder eine Rezeptseite sein (z. B. Chefkoch oder ein Foodblog). Rezepte von englischsprachigen Seiten werden ins Deutsche übersetzt.
+3. Klappt der Link nicht (z. B. weil Instagram oder die Seite blockiert), den Beschreibungstext bzw. das Rezept von der Seite kopieren und in das Textfeld einfügen. Der eingefügte Text hat dann Vorrang; der Link wird nur noch als Quelle gespeichert.
 
 Rezepte, deren Zutaten nur in den Kommentaren stehen („Kommentiere REZEPT“), können nicht importiert werden.
 

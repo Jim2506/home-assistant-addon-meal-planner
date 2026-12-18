@@ -1,0 +1,226 @@
+"""API tests: FastAPI TestClient against a temporary SQLite database, importer stubbed."""
+import os
+import sqlite3
+from datetime import date, timedelta
+
+import pytest
+
+from app import importer, main
+
+ONION = ("Zwiebel", 1, "Stk.", "Obst & Gemüse")
+FLOUR = ("Mehl", 0.5, "kg", "Nudeln, Reis & Getreide")
+MILK = ("Milch", 1, "l", "Milch, Käse & Eier")
+
+TODAY = date.today()
+
+
+def plan(client, recipe_id, day=TODAY, servings=None):
+    return client.post("/api/plan", json={"day": day.isoformat(), "recipe_id": recipe_id, "servings": servings}).json()["id"]
+
+
+def items(client):
+    return {i["name"]: (i["amount"], i["unit"], i["checked"]) for i in client.get("/api/shopping").json()["items"]}
+
+
+def item_id(client, name):
+    return next(i["id"] for i in client.get("/api/shopping").json()["items"] if i["name"] == name)
+
+
+def check(client, name, value=True):
+    client.patch(f"/api/shopping/{item_id(client, name)}", json={"checked": value})
+
+
+# --- Import -----------------------------------------------------------------------
+
+FAKE_RECIPE = {"recipe_found": True, "title": "Suppe", "servings": None, "steps": ["Kochen"],
+               "ingredients": [{"name": n, "amount": 1, "unit": "Stk.", "category": "Sonstiges"} for n in "ABC"],
+               "thumbnail": None}
+
+
+def test_import_stores_recipe_with_default_servings(client, monkeypatch):
+    monkeypatch.setattr(importer, "import_one", lambda url, caption, cookies: dict(FAKE_RECIPE))
+    r = client.post("/api/recipes/import", json={"caption": "Text", "collection": "Mittag"})
+    assert r.status_code == 200
+    rec = client.get(f"/api/recipes/{r.json()['id']}").json()
+    assert (rec["title"], rec["servings"], rec["collection"], len(rec["ingredients"])) == ("Suppe", 2, "Mittag", 3)
+
+
+def test_import_needs_url_or_caption(client):
+    assert client.post("/api/recipes/import", json={}).status_code == 400
+
+
+def test_import_error_is_returned_as_german_detail(client, monkeypatch):
+    def fail(*a):
+        raise RuntimeError("kein Rezept im Text: Rezept in den Kommentaren")
+    monkeypatch.setattr(importer, "import_one", fail)
+    r = client.post("/api/recipes/import", json={"url": "https://www.instagram.com/p/x/"})
+    assert r.status_code == 422
+    assert r.json()["detail"].startswith("kein Rezept")
+
+
+def test_import_passes_cookies_only_if_file_exists(client, monkeypatch, tmp_path):
+    seen = {}
+    monkeypatch.setattr(importer, "import_one", lambda url, caption, cookies: seen.update(c=cookies) or dict(FAKE_RECIPE))
+    monkeypatch.setattr(main, "COOKIES", str(tmp_path / "missing.txt"))
+    client.post("/api/recipes/import", json={"caption": "x"})
+    assert seen["c"] is None
+    (tmp_path / "cookies.txt").write_text("# Netscape")
+    monkeypatch.setattr(main, "COOKIES", str(tmp_path / "cookies.txt"))
+    client.post("/api/recipes/import", json={"caption": "x"})
+    assert seen["c"] == str(tmp_path / "cookies.txt")
+
+
+# --- Recipes & plan ---------------------------------------------------------------
+
+def test_recipe_detail_and_404(client, make_recipe):
+    rid = make_recipe("A", ings=[ONION])
+    assert client.get(f"/api/recipes/{rid}").json()["ingredients"][0]["name"] == "Zwiebel"
+    assert client.get("/api/recipes/999").status_code == 404
+
+
+def test_plan_validates_input(client, make_recipe):
+    rid = make_recipe()
+    assert client.post("/api/plan", json={"day": "kein-datum", "recipe_id": rid}).status_code == 422
+    assert client.post("/api/plan", json={"day": TODAY.isoformat(), "recipe_id": 999}).status_code == 404
+    assert client.post("/api/plan", json={"day": TODAY.isoformat(), "recipe_id": rid, "servings": 0}).status_code == 422
+    assert client.get("/api/plan?start=nope").status_code == 422
+
+
+def test_plan_defaults_to_recipe_servings_and_filters_range(client, make_recipe):
+    rid = make_recipe(servings=3)
+    plan(client, rid, TODAY)
+    plan(client, rid, TODAY + timedelta(days=7))
+    week = client.get(f"/api/plan?start={TODAY}&days=7").json()
+    assert [(p["day"], p["servings"], p["list_id"]) for p in week] == [(TODAY.isoformat(), 3, None)]
+
+
+def test_delete_recipe_cascades(client, make_recipe):
+    rid = make_recipe(ings=[ONION])
+    pid = plan(client, rid)
+    client.post("/api/shopping/recipes", json={"plan_id": pid})
+    thumb = os.path.join(main.THUMBS, f"{rid}.jpg")
+    open(thumb, "wb").close()
+    client.delete(f"/api/recipes/{rid}")
+    assert client.get(f"/api/plan?start={TODAY}").json() == []
+    assert client.get("/api/shopping").json() == {"recipes": [], "items": []}
+    assert not os.path.exists(thumb)
+
+
+# --- Shopping list ------------------------------------------------------------------
+
+def test_add_plan_entry_scales_and_is_idempotent(client, make_recipe):
+    pid = plan(client, make_recipe(servings=2, ings=[ONION, FLOUR]), servings=4)
+    first = client.post("/api/shopping/recipes", json={"plan_id": pid}).json()["id"]
+    assert client.post("/api/shopping/recipes", json={"plan_id": pid}).json()["id"] == first
+    assert items(client) == {"Zwiebel": (2, "Stk.", 0), "Mehl": (1000, "g", 0)}
+    assert client.get(f"/api/plan?start={TODAY}").json()[0]["list_id"] == first
+
+
+def test_checked_items_are_unchecked_only_when_more_is_needed(client, make_recipe):
+    a = make_recipe("A", 2, [ONION, FLOUR])
+    b = make_recipe("B", 2, [ONION, MILK])
+    client.post("/api/shopping/recipes", json={"plan_id": plan(client, a)})
+    check(client, "Zwiebel")
+    check(client, "Mehl")
+    client.post("/api/shopping/recipes", json={"plan_id": plan(client, b)})
+    assert items(client) == {"Zwiebel": (2, "Stk.", 0), "Mehl": (500, "g", 1), "Milch": (1000, "ml", 0)}
+
+
+def test_removing_a_recipe_keeps_checks(client, make_recipe):
+    a = make_recipe("A", 2, [ONION])
+    b = make_recipe("B", 2, [ONION])
+    client.post("/api/shopping/recipes", json={"plan_id": plan(client, a)})
+    lb = client.post("/api/shopping/recipes", json={"plan_id": plan(client, b)}).json()["id"]
+    check(client, "Zwiebel")
+    client.delete(f"/api/shopping/recipes/{lb}")
+    assert items(client) == {"Zwiebel": (1, "Stk.", 1)}
+
+
+def test_clear_checked_hides_derived_and_deletes_manual(client, make_recipe):
+    a = make_recipe("A", 2, [ONION, FLOUR])
+    client.post("/api/shopping/recipes", json={"plan_id": plan(client, a)})
+    client.post("/api/shopping", json={"name": "Brot"})
+    check(client, "Mehl")
+    check(client, "Brot")
+    client.delete("/api/shopping/checked")
+    assert items(client) == {"Zwiebel": (1, "Stk.", 0)}
+    # a rebuild (another recipe without flour) must not bring the flour back
+    client.post("/api/shopping/recipes", json={"plan_id": plan(client, make_recipe("B", 2, [ONION]))})
+    assert "Mehl" not in items(client)
+    # ... but needing more flour does
+    client.post("/api/shopping/recipes", json={"plan_id": plan(client, a)})
+    assert items(client)["Mehl"] == (1000, "g", 0)
+
+
+def test_manual_items_survive_rebuilds(client, make_recipe):
+    client.post("/api/shopping", json={"name": "Kaffee"})
+    lid = client.post("/api/shopping/recipes", json={"plan_id": plan(client, make_recipe(ings=[ONION]))}).json()["id"]
+    client.delete(f"/api/shopping/recipes/{lid}")
+    assert items(client) == {"Kaffee": (None, None, 0)}
+    assert client.post("/api/shopping", json={"name": "  "}).status_code == 400
+
+
+def test_range_adds_only_missing_plan_entries(client, make_recipe):
+    rid = make_recipe(ings=[ONION])
+    p1 = plan(client, rid, TODAY)
+    plan(client, rid, TODAY + timedelta(days=1))
+    plan(client, rid, TODAY + timedelta(days=10))
+    client.post("/api/shopping/recipes", json={"plan_id": p1})
+    body = {"start": TODAY.isoformat(), "end": (TODAY + timedelta(days=7)).isoformat()}
+    assert client.post("/api/shopping/recipes/range", json=body).json() == {"added": 1}
+    assert client.post("/api/shopping/recipes/range", json=body).json() == {"added": 0}
+    assert items(client)["Zwiebel"] == (2, "Stk.", 0)
+
+
+def test_standalone_recipe_and_validation(client, make_recipe):
+    rid = make_recipe(servings=2, ings=[ONION])
+    client.post("/api/shopping/recipes", json={"recipe_id": rid, "servings": 6})
+    client.post("/api/shopping/recipes", json={"recipe_id": rid})
+    recipes = client.get("/api/shopping").json()["recipes"]
+    assert [(r["servings"], r["plan_id"], r["day"]) for r in recipes] == [(6, None, None), (2, None, None)]
+    assert items(client)["Zwiebel"] == (4, "Stk.", 0)
+    assert client.post("/api/shopping/recipes", json={}).status_code == 400
+    assert client.post("/api/shopping/recipes", json={"plan_id": 999}).status_code == 404
+    assert client.post("/api/shopping/recipes", json={"recipe_id": 999}).status_code == 404
+
+
+def test_deleting_plan_entry_takes_it_off_the_list(client, make_recipe):
+    pid = plan(client, make_recipe(ings=[ONION]))
+    client.post("/api/shopping/recipes", json={"plan_id": pid})
+    client.delete(f"/api/plan/{pid}")
+    assert client.get("/api/shopping").json() == {"recipes": [], "items": []}
+
+
+def test_items_sorted_unchecked_first_then_store_order(client):
+    for name, cat in [("Zucker", "Sonstiges"), ("Apfel", "Obst & Gemüse"), ("Unbekannt", "Gibt es nicht"), ("Brot", "Brot & Backwaren")]:
+        main.q("INSERT INTO shopping(name,category) VALUES(?,?)", name, cat)
+    main.q("INSERT INTO shopping(name,category,checked) VALUES('Milch','Milch, Käse & Eier',1)")
+    assert [i["name"] for i in client.get("/api/shopping").json()["items"]] == ["Apfel", "Brot", "Zucker", "Unbekannt", "Milch"]
+
+
+def test_clear_all(client, make_recipe):
+    client.post("/api/shopping/recipes", json={"plan_id": plan(client, make_recipe(ings=[ONION]))})
+    client.post("/api/shopping", json={"name": "Kaffee"})
+    client.delete("/api/shopping")
+    assert client.get("/api/shopping").json() == {"recipes": [], "items": []}
+
+
+# --- Schema migration --------------------------------------------------------------
+
+def test_init_db_adds_missing_columns(tmp_path, monkeypatch):
+    db = tmp_path / "old.db"
+    c = sqlite3.connect(db)
+    c.execute("CREATE TABLE shopping(id INTEGER PRIMARY KEY, name TEXT, amount REAL, unit TEXT, category TEXT, checked INTEGER DEFAULT 0, manual INTEGER DEFAULT 0)")
+    c.execute("INSERT INTO shopping(name) VALUES('alt')")
+    c.commit()
+    c.close()
+    monkeypatch.setattr(main, "DB", str(db))
+    main.init_db()
+    assert main.q("SELECT name, cleared FROM shopping") == [{"name": "alt", "cleared": 0}]
+
+
+@pytest.mark.parametrize("path", ["/", "/index.html"])
+def test_frontend_is_served(client, path):
+    r = client.get(path)
+    assert r.status_code == 200
+    assert "Essensplaner" in r.text

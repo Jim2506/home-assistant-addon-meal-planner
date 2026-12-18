@@ -4,3 +4,4 @@ requests
 anthropic
 yt-dlp
 instaloader
+recipe-scrapers
