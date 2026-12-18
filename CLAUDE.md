@@ -15,6 +15,7 @@ Architecture, data model and API: [.docs/architecture.md](.docs/architecture.md)
 
 ```
 repository.yaml            HA add-on repository manifest
+screenshots/               README screenshots (sample data, 390 px phone viewport at 2x)
 meal_planner/
   config.yaml              add-on manifest (slug, ingress, options schema, version)
   Dockerfile, requirements.txt, requirements-dev.txt (adds pytest); direct dependencies pinned, yt-dlp not (0024)

@@ -1,8 +1,97 @@
 # Home Assistant Add-ons: Meal Planner
 
-Home Assistant add-on repository containing **Essensplaner** (`meal_planner/`): import recipes from Instagram links, recipe web pages or pasted text, plan them in a weekly planner, and generate a shopping list that can be checked off on the go via the HA sidebar.
+Home Assistant add-on repository with one add-on, **Essensplaner** ([meal_planner/](meal_planner/)). It turns recipes from Instagram reels, recipe web pages, cookbook photos or pasted text into structured German recipes, lets you plan them in a weekly planner and builds a shopping list. You check off that list on your phone while shopping, even where there's no signal. It runs as its own tab in the Home Assistant sidebar.
 
-The UI is German; code and developer docs are English. See [CLAUDE.md](CLAUDE.md) for conventions and [.docs/](.docs/README.md) for architecture and decisions.
+The UI is German. Code and developer docs are English. The user guide is [meal_planner/DOCS.md](meal_planner/DOCS.md) (German, also shown in the add-on's Documentation tab). Conventions are in [CLAUDE.md](CLAUDE.md); architecture and decisions are in [.docs/](.docs/README.md).
+
+<table>
+  <tr>
+    <td><img src="screenshots/collections.png" width="230" alt="Collections"></td>
+    <td><img src="screenshots/planner.png" width="230" alt="Weekly planner"></td>
+    <td><img src="screenshots/shopping-list.png" width="230" alt="Shopping list"></td>
+  </tr>
+  <tr>
+    <td align="center">Collections</td>
+    <td align="center">Weekly planner</td>
+    <td align="center">Shopping list</td>
+  </tr>
+</table>
+
+## Features
+
+### Recipe import
+
+- **From a link:** Instagram posts and reels, or any recipe page (Chefkoch, food blogs, …). Pages with schema.org recipe data are read directly. For other pages the model reads the visible text. English recipes are translated into German.
+- **From photos:** up to four photos or screenshots, e.g. both pages of a cookbook recipe.
+- **From text:** paste a caption or recipe text, or type the recipe in by hand.
+- **From the phone's share menu:** share a link to Home Assistant in the Companion app. The add-on imports it, and a notification says when it's done.
+- Claude extracts the title, servings, ingredients with amounts, units and categories, and the steps. Ingredient names are matched to the names already in your recipes, so "Knoblauchzehen" becomes "Knoblauch" and they add up on the list. Variants ("light", "Bio") and preparation hints ("gewürfelt") are kept in separate fields.
+- Imports run in the background, so you can keep using the app. A link that's already saved asks before importing it twice.
+
+<table>
+  <tr>
+    <td><img src="screenshots/import.png" width="230" alt="Import dialog"></td>
+    <td><img src="screenshots/recipe.png" width="230" alt="Recipe"></td>
+    <td><img src="screenshots/cooking-mode.png" width="230" alt="Cooking mode with timer (dark theme)"></td>
+  </tr>
+  <tr>
+    <td align="center">Import by link, text or photo</td>
+    <td align="center">Recipe with note, tags, rating</td>
+    <td align="center">Cooking mode with timer</td>
+  </tr>
+</table>
+
+### Recipes
+
+- **Organizing:** collections shown as tiles, plus tags ("schnell", "vegetarisch") that cut across collections. Search covers titles, tags and ingredients.
+- **Sorting and filtering:** sort by newest, A–Z, rating or last cooked; filter to 4+ stars.
+- **Per recipe:** a 1–5 star rating, your own notes, and your own photo.
+- **Servings:** a stepper scales all amounts.
+- **Editing:** an editor with ingredient suggestions.
+- **Cooking mode:** one step at a time in large type, and the screen stays on. A time mentioned in a step ("20 Minuten köcheln") gets a timer button. Timers keep running across steps and ring and vibrate at the end.
+- **Ingredients page:** merge near-duplicate ingredient names (it suggests them, including synonyms like Möhre / Karotte), and mark pantry staples.
+- **Backup:** download all recipes with photos as one file and restore them on another installation.
+
+### Weekly planner
+
+- **Planning:** plan a recipe on one or several days, with servings and a meal slot (Frühstück, Mittag, Abend).
+- **Meal prep:** cook once, eat the leftovers on the following days, and shop only for the cooking day.
+- **Changing the plan:** move a meal to another day or change its servings; a removed meal can be brought back with undo. "Vorwoche übernehmen" copies last week's meals into an empty week.
+- **"Was kochen wir?"** suggests well-rated recipes you haven't cooked for a while. It can page through more suggestions and filter them by tag.
+
+<table>
+  <tr>
+    <td><img src="screenshots/plan-recipe.png" width="230" alt="Plan a recipe"></td>
+    <td><img src="screenshots/suggestions.png" width="230" alt="Suggestions"></td>
+    <td><img src="screenshots/check-ingredients.png" width="230" alt="Choose ingredients for the list"></td>
+  </tr>
+  <tr>
+    <td align="center">Several days, meal slot, meal prep</td>
+    <td align="center">"Was kochen wir?"</td>
+    <td align="center">Untick what you already have</td>
+  </tr>
+</table>
+
+### Shopping list
+
+- **Adding recipes:** put a single meal, a recipe or the whole week on the list. First you untick what you already have. Pantry staples (salt, oil, …) are left off automatically and shown as "Vorrat prüfen".
+- **Amounts:**
+  - Amounts are scaled to the servings and summed across recipes.
+  - kg/g and l/ml are combined.
+  - Spoons are converted where possible, e.g. Butter 50 g + 2 EL shows as 80 g.
+- **Order:** items are grouped by category, roughly in the order of a walk through a supermarket: fresh produce first, chilled and frozen goods last.
+- **Manual items:** add your own items. Things you add often show up as one-tap chips.
+- **Offline:** the list works without a connection. Checking items off and adding them are queued and synced when the phone is back online, across several devices.
+
+<img src="screenshots/shopping-list-end.png" width="230" alt="Done items and one-tap chips for frequent items">
+
+### Home Assistant integration
+
+- **Sidebar tab** via ingress. The app follows the Home Assistant theme, light or dark.
+- **To-do list sync (optional):** two-way sync of the shopping list with an HA to-do list (e.g. *Local To-do*). This makes the list available in widgets, on dashboards and by voice ("Füge Milch zur Einkaufsliste hinzu").
+- **Sensors:** `sensor.essensplaner_heute` and `sensor.essensplaner_morgen` hold the planned meals, for dashboards, voice assistants or a morning notification.
+- **Share target:** links shared to Home Assistant from the Companion app are imported.
+- **Backups:** data lives in the add-on's `/data` folder and is included in Home Assistant backups. The database is copied before every schema migration.
 
 ## Installation
 
@@ -11,6 +100,25 @@ The UI is German; code and developer docs are English. See [CLAUDE.md](CLAUDE.md
 3. On the "Configuration" tab, enter the Anthropic API key and start the add-on
 4. Enable "Show in sidebar"
 
+## Configuration
+
+| Option | Purpose |
+|---|---|
+| `anthropic_api_key` | Required. Used to extract recipes. |
+| `model` | Claude model for extraction (default `claude-sonnet-5-5`). |
+| `instagram_sessionid` / `instagram_cookies` | Optional Instagram login. Imports are more reliable with it. |
+| `todo_entity` | Optional HA to-do list to sync the shopping list with, e.g. `todo.einkaufsliste`. |
+| `update_ytdlp` | Keeps the Instagram downloader (yt-dlp) current. Default on. |
+| `plan_sensors` | Today's and tomorrow's meals as sensors. Default on. |
+
+Details for each option, in German: [meal_planner/DOCS.md](meal_planner/DOCS.md).
+
 ## Updates
 
-After changing the add-on, bump `version` in [meal_planner/config.yaml](meal_planner/config.yaml), push, and check for updates in the add-on store. Without a version bump Home Assistant does not rebuild the image.
+After changing the add-on, bump `version` in [meal_planner/config.yaml](meal_planner/config.yaml), add an entry to [meal_planner/CHANGELOG.md](meal_planner/CHANGELOG.md), push, and check for updates in the add-on store. Without a version bump Home Assistant does not rebuild the image.
+
+## Development
+
+The add-on is a FastAPI backend with SQLite and a plain ES-module frontend with no build step. Running it locally and the tests (offline, browser, live) are described in [CLAUDE.md](CLAUDE.md#running-locally).
+
+The screenshots in [screenshots/](screenshots/) show sample data with placeholder pictures.
