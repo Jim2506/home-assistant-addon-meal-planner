@@ -77,7 +77,23 @@ Driven by `shopping_recipes` ([0007](decisions/0007-per-recipe-shopping-list.md)
 
 ## Frontend
 
-Single file `app/static/index.html`, no build step. Three tabs: Planer (🛒 per meal toggles it on the list, "Woche auf die Einkaufsliste"), Sammlungen (grid of collection tiles with collage, search over titles and ingredients, collection view with rename/delete; recipe dialog can put a recipe on the list or open the editor; import dialog offers manual entry), Einkaufsliste (collapsible "Für N Rezepte", "Liste leeren"). Full re-render via `innerHTML` after each action; all dynamic text goes through `esc()`. The shopping tab renders from a `localStorage` cache plus a persistent queue of pending changes (check, add, clear checked), so it works through dead spots ([0010](decisions/0010-offline-shopping-list.md)). It syncs (flush queue, then fetch) every 5 s, on returning to the app and on the `online` event, and re-renders only on change, not while typing or while a dialog is open. All requests time out after 8 s; connection problems raise errors with `offline=true`.
+ES modules under `app/static/`, no build step ([0012](decisions/0012-frontend-modules.md)):
+
+```
+index.html                 shell: #app, nav, <dialog>, loads css/app.css and js/app.js
+css/app.css
+js/app.js                  entry: imports the views, installs actions, starts shopping sync, renders
+js/core.js                 state, render()/registerView(), openDialog()/closeDialog(), on() + action dispatcher
+js/api.js                  fetch wrapper: relative URLs, 8 s timeout, e.offline for connection problems
+js/format.js               esc(), html`` (auto-escaping), raw(), dates, amounts, parseAmount()
+js/shopping-store.js       offline cache + queue for the shopping list (no DOM)
+js/views/planner.js        Planer tab
+js/views/collections.js    Sammlungen tab: grid, collection view, search, collection dialogs
+js/views/recipe.js         recipe detail, editor, import dialogs
+js/views/shopping.js       Einkaufsliste tab, polling
+```
+
+Markup declares behaviour with `data-act` (click), `data-change`, `data-input`, `data-enter`, `data-toggle`; arguments in `data-*`; handlers registered with `on(name, (el, event) => …)`. Views return `html` templates; `render()` puts the current tab's view into `#app`. Three tabs: Planer (🛒 per meal toggles it on the list, "Woche auf die Einkaufsliste"), Sammlungen (grid of collection tiles with collage, search over titles and ingredients, collection view with rename/delete; recipe dialog can put a recipe on the list or open the editor; import dialog offers manual entry), Einkaufsliste (collapsible "Für N Rezepte", "Liste leeren"). Full re-render via `innerHTML` after each action; all dynamic text goes through the escaping `html` tag. The shopping tab renders from a `localStorage` cache plus a persistent queue of pending changes (check, add, clear checked), so it works through dead spots ([0010](decisions/0010-offline-shopping-list.md)). It syncs (flush queue, then fetch) every 5 s, on returning to the app and on the `online` event, and re-renders only on change, not while typing or while a dialog is open. All requests time out after 8 s; connection problems raise errors with `offline=true`.
 
 ## Import pipeline
 
@@ -85,4 +101,4 @@ Single file `app/static/index.html`, no build step. Three tabs: Planer (🛒 per
 
 ## Tests
 
-`meal_planner/tests/`, run with `pytest` from `meal_planner/`. `conftest.py` gives every test a fresh SQLite file and blocks network and LLM calls; tests stub what they need. `pytest -m live` runs the opt-in tests against the real Anthropic API.
+`meal_planner/tests/`, run with `pytest` from `meal_planner/`. `conftest.py` gives every test a fresh SQLite file and blocks network and LLM calls; tests stub what they need. `test_frontend.py` checks the frontend statically (served types, imports, action handlers). Opt-in: `pytest -m ui` runs browser tests (Playwright, app in a background thread), `pytest -m live` runs tests against the real Anthropic API.

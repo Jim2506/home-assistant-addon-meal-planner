@@ -1,0 +1,145 @@
+// Recipe dialogs: detail view, editor (decision 0009) and import.
+import { api } from '../api.js';
+import { $, closeDialog, on, openDialog, render } from '../core.js';
+import { fmt, html, num, parseAmount } from '../format.js';
+import { DEFAULT_COLLECTION, currentCollection, loadedCollections } from './collections.js';
+
+// --- Detail -------------------------------------------------------------------------------
+// Opened from the planner (data-servings set), amounts are scaled to the planned servings.
+async function showRecipe(id, servings) {
+  const r = await api('recipes/' + id);
+  const factor = servings && r.servings ? servings / r.servings : 1;
+  const source = /^https?:\/\//.test(r.source_url || '')
+    ? html` · <a href="${r.source_url}" target="_blank" rel="noopener">Original ansehen</a>` : '';
+  openDialog(html`
+    ${r.thumbnail ? html`<img class="hero" src="${r.thumbnail}">` : ''}
+    <h3>${r.title}</h3><small>${servings || r.servings} Portionen${source}</small>
+    <h4>Zutaten</h4>
+    <ul>${r.ingredients.map((i) => html`<li><b>${i.amount == null ? '' : fmt(i.amount * factor, i.unit)}</b> ${i.name}${i.note ? html` <small>(${i.note})</small>` : ''}</li>`)}</ul>
+    <h4>Zubereitung</h4>
+    <ol>${r.steps.map((s) => html`<li>${s}</li>`)}</ol>
+    ${servings ? '' : html`<button data-act="listRecipe" data-id="${r.id}">🛒 Auf die Einkaufsliste</button> `}
+    <button class="g" data-act="editRecipe" data-id="${r.id}">Bearbeiten</button>
+    <button class="g" data-act="closeDialog">Schließen</button>`);
+}
+on('showRecipe', (el) => showRecipe(+el.dataset.id, +el.dataset.servings || null));
+
+// From the collections: put a recipe on the list without planning it.
+on('listRecipe', async (el) => {
+  await api('shopping/recipes', 'POST', { recipe_id: +el.dataset.id });
+  openDialog(html`<p>Das Rezept ist jetzt auf der Einkaufsliste.</p><button data-act="closeDialog">OK</button>`);
+});
+
+on('deleteRecipe', async (el) => {
+  if (!confirm('Rezept löschen?')) return;
+  await api('recipes/' + el.dataset.id, 'DELETE');
+  return render();
+});
+
+// --- Editor -------------------------------------------------------------------------------
+let meta = null; // { units, categories } from the server
+const loadMeta = async () => (meta ||= await api('meta'));
+
+function ingredientRow(i = {}) {
+  const options = (values, selected) => values.map((v) => html`<option ${v === selected ? html`selected` : ''}>${v}</option>`);
+  $('#ei').insertAdjacentHTML('beforeend', String(html`
+    <div class="ing">
+      <input class="ia" inputmode="decimal" placeholder="Menge" value="${num(i.amount)}">
+      <select class="iu"><option value="">–</option>${options(meta.units, i.unit)}</select>
+      <input class="in" placeholder="Zutat" value="${i.name}">
+      <button class="g" data-act="removeIngredient" title="Zutat entfernen">✕</button>
+      <select class="ic">${options(meta.categories, i.category || 'Sonstiges')}</select>
+      <input class="io" placeholder="Hinweis (optional)" value="${i.note}">
+    </div>`));
+}
+on('addIngredient', () => ingredientRow());
+on('removeIngredient', (el) => el.closest('.ing').remove());
+
+async function editRecipe(id) {
+  const [, collections, r] = await Promise.all([loadMeta(), api('collections'), id ? api('recipes/' + id) : null]);
+  const v = r || { title: '', servings: 2, collection: currentCollection(), source_url: '', ingredients: [], steps: [] };
+  openDialog(html`
+    <h3>${id ? 'Rezept bearbeiten' : 'Neues Rezept'}</h3>
+    <label>Titel<input id="et" value="${v.title}"></label>
+    <div class="two">
+      <label>Portionen<input id="es" type="number" min="1" max="100" value="${v.servings}"></label>
+      <label>Sammlung<input id="ec" list="colls" value="${v.collection}"></label>
+    </div>
+    <datalist id="colls">${collections.map((c) => html`<option value="${c.name}">`)}</datalist>
+    <label>Quelle (Link, optional)<input id="eu" type="url" value="${v.source_url}"></label>
+    <h4>Zutaten</h4><div id="ei"></div><button class="g" data-act="addIngredient">+ Zutat</button>
+    <h4>Zubereitung</h4><textarea id="ez" rows="6" placeholder="Ein Schritt pro Zeile">${v.steps.join('\n')}</textarea>
+    <p id="em" class="err"></p>
+    <button data-act="saveRecipe" data-id="${id || ''}">Speichern</button> <button class="g" data-act="closeDialog">Abbrechen</button>`);
+  (v.ingredients.length ? v.ingredients : [{}]).forEach(ingredientRow);
+}
+on('editRecipe', (el) => editRecipe(el.dataset.id ? +el.dataset.id : null));
+
+// Reads the form; returns the request body or a German error message.
+function readEditor() {
+  const ingredients = [];
+  for (const row of document.querySelectorAll('#ei .ing')) {
+    const field = (c) => row.querySelector(c).value.trim();
+    const name = field('.in');
+    const amount = parseAmount(field('.ia'));
+    if (!name && amount == null) continue; // empty row
+    if (!name) return { error: 'Bei einer Zutat fehlt der Name.' };
+    if (Number.isNaN(amount) || amount < 0) return { error: `Menge bei „${name}“ ist keine Zahl.` };
+    ingredients.push({ name, amount, unit: field('.iu') || null, category: field('.ic'), note: field('.io') || null });
+  }
+  const body = {
+    title: $('#et').value.trim(),
+    servings: +$('#es').value,
+    collection: $('#ec').value.trim(),
+    source_url: $('#eu').value.trim() || null,
+    ingredients,
+    steps: $('#ez').value.split('\n').map((s) => s.trim()).filter(Boolean),
+  };
+  if (!body.title) return { error: 'Bitte einen Titel eingeben.' };
+  if (!(body.servings >= 1)) return { error: 'Portionen müssen mindestens 1 sein.' };
+  return { body };
+}
+
+on('saveRecipe', async (el) => {
+  const { body, error } = readEditor();
+  if (error) return ($('#em').textContent = error);
+  const id = el.dataset.id;
+  try {
+    const saved = await api(id ? 'recipes/' + id : 'recipes', id ? 'PUT' : 'POST', body);
+    await render();
+    await showRecipe(saved.id);
+  } catch (e) {
+    if (e.offline) throw e;
+    $('#em').textContent = e.message;
+  }
+});
+
+// --- Import -------------------------------------------------------------------------------
+on('importDialog', () => openDialog(html`
+  <h3>Rezept hinzufügen</h3>
+  <input id="u" placeholder="Link (Instagram oder Rezeptseite)">
+  <textarea id="c" rows="4" placeholder="Optional: Beschreibungstext einfügen, falls der Link nicht klappt"></textarea>
+  <input id="k" placeholder="Sammlung" list="kcolls" value="${currentCollection()}">
+  <datalist id="kcolls">${loadedCollections().map((c) => html`<option value="${c.name}">`)}</datalist>
+  <p id="m"></p>
+  <button id="ib" data-act="importRecipe">Importieren</button>
+  <button class="g" data-act="editRecipe">Manuell eingeben</button>
+  <button class="g" data-act="closeDialog">Abbrechen</button>`));
+
+on('importRecipe', async () => {
+  const message = $('#m');
+  message.textContent = 'Importiere … (kann bis zu einer Minute dauern)';
+  $('#ib').disabled = true;
+  try {
+    await api('recipes/import', 'POST', {
+      url: $('#u').value.trim() || null,
+      caption: $('#c').value.trim() || null,
+      collection: $('#k').value.trim() || DEFAULT_COLLECTION,
+    });
+    closeDialog();
+    await render();
+  } catch (e) {
+    message.textContent = 'Fehlgeschlagen: ' + e.message;
+    $('#ib').disabled = false;
+  }
+});

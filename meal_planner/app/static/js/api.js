@@ -1,0 +1,28 @@
+// JSON API client. Paths are relative ("api/..."): the app runs under HA's ingress prefix.
+
+// Connection problems (no network, timeout, HA proxy errors, expired ingress session)
+// throw an Error with offline = true; callers can fall back instead of showing an error.
+const OFFLINE_STATUS = [401, 502, 503, 504];
+const TIMEOUT_MS = 8000;
+const offlineError = () => Object.assign(new Error('Keine Verbindung zu Home Assistant'), { offline: true });
+
+export async function api(path, method = 'GET', body) {
+  let r;
+  try {
+    r = await fetch('api/' + path, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch {
+    throw offlineError();
+  }
+  if (OFFLINE_STATUS.includes(r.status)) throw offlineError();
+  if (!r.ok) {
+    // Server errors carry a German "detail" string (validation errors included).
+    const detail = (await r.json().catch(() => ({}))).detail;
+    throw new Error(Array.isArray(detail) ? detail.map((x) => x.msg).join('; ') : detail || r.status);
+  }
+  return r.json();
+}

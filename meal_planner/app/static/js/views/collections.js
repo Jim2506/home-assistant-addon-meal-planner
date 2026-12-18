@@ -1,0 +1,118 @@
+// Collections tab (decision 0011): grid overview, one collection, search across all recipes.
+import { api } from '../api.js';
+import { $, closeDialog, on, openDialog, registerView, render, state } from '../core.js';
+import { html, recipeCount, thumb } from '../format.js';
+
+export const DEFAULT_COLLECTION = 'Unsortiert';
+let recipes = [];
+let collections = [];
+
+export const loadedCollections = () => collections;
+// Collection that new recipes go to: the one currently open, else the default.
+export const currentCollection = () => (state.coll && state.coll !== '*' ? state.coll : DEFAULT_COLLECTION);
+
+registerView('rec', async () => {
+  [recipes, collections] = await Promise.all([api('recipes'), api('collections')]);
+  if (state.coll && state.coll !== '*' && !collections.some((c) => c.name === state.coll)) state.coll = null;
+  if (state.coll) return collectionView();
+  return html`
+    <h2>Sammlungen</h2>
+    <div class="row"><input id="q" type="search" placeholder="Rezepte durchsuchen …" value="${state.search}" data-input="search"></div>
+    <div id="rv">${overview()}</div>
+    <button class="add" data-act="importDialog">+ Rezept hinzufügen</button>`;
+});
+
+// Only the results are redrawn while typing, so the search field keeps focus.
+on('search', (el) => {
+  state.search = el.value;
+  $('#rv').innerHTML = String(overview());
+});
+
+const recipeCard = (r, showCollection) => html`
+  <div class="card" data-act="showRecipe" data-id="${r.id}">
+    ${thumb(r.thumbnail)}<b>${r.title}<small>${r.servings} Portionen · ${r.ingredients.length} Zutaten${showCollection ? ' · ' + r.collection : ''}</small></b>
+    <button class="g" data-act="deleteRecipe" data-id="${r.id}">✕</button>
+  </div>`;
+
+const tile = (c) => html`
+  <div class="tile" data-act="openCollection" data-name="${c.name}">
+    <div class="collage">${c.thumbs.map((t) => html`<img src="${t}" loading="lazy">`)}</div>
+    <b>${c.label || c.name}</b><small>${recipeCount(c.count)}</small>
+  </div>`;
+
+// Search matches title and ingredient names; without search text: the collection grid.
+function overview() {
+  const q = state.search.trim().toLowerCase();
+  if (q) {
+    const hits = recipes.filter((r) => r.title.toLowerCase().includes(q) || r.ingredients.some((i) => i.name.toLowerCase().includes(q)));
+    return hits.length ? hits.map((r) => recipeCard(r, true)) : html`<p class="row mut">Keine Rezepte gefunden.</p>`;
+  }
+  const all = { name: '*', label: 'Alle Rezepte', count: recipes.length, thumbs: recipes.filter((r) => r.thumbnail).slice(0, 3).map((r) => r.thumbnail) };
+  return html`<div class="grid">${[all, ...collections].map(tile)}
+    <div class="tile new" data-act="newCollection"><span>＋<br>Sammlung erstellen</span></div></div>`;
+}
+
+function collectionView() {
+  const all = state.coll === '*';
+  const coll = collections.find((c) => c.name === state.coll);
+  const shown = all ? recipes : recipes.filter((r) => r.collection.toLowerCase() === state.coll.toLowerCase());
+  const editable = !all && state.coll !== DEFAULT_COLLECTION;
+  return html`
+    <div class="hd">
+      <button class="g" data-act="openCollection" data-name="" title="Zurück">‹</button>
+      <h2>${all ? 'Alle Rezepte' : state.coll}</h2>
+      ${editable ? html`<button class="g" data-act="collectionMenu" data-id="${coll.id}" title="Sammlung bearbeiten">⋯</button>` : ''}
+    </div>
+    ${shown.length ? shown.map((r) => recipeCard(r, all)) : html`<p class="row mut">Noch keine Rezepte in dieser Sammlung.</p>`}
+    <button class="add" data-act="importDialog">+ Rezept hinzufügen</button>`;
+}
+
+on('openCollection', (el) => {
+  state.coll = el.dataset.name || null;
+  return render();
+});
+
+// --- Create, rename, delete ---------------------------------------------------------------
+function nameDialog(title, value, id) {
+  openDialog(html`
+    <h3>${title}</h3>
+    <input id="cn" value="${value}" placeholder="Name der Sammlung" data-enter="saveCollection" data-id="${id ?? ''}">
+    <p id="cm" class="err"></p>
+    <button data-act="saveCollection" data-id="${id ?? ''}">Speichern</button> <button class="g" data-act="closeDialog">Abbrechen</button>`);
+  $('#cn').focus();
+}
+on('newCollection', () => nameDialog('Neue Sammlung', ''));
+on('renameCollection', (el) => nameDialog('Sammlung umbenennen', byId(el.dataset.id).name, el.dataset.id));
+on('saveCollection', async (el) => {
+  const name = $('#cn').value.trim();
+  if (!name) return ($('#cm').textContent = 'Bitte einen Namen eingeben.');
+  const id = el.dataset.id;
+  try {
+    const saved = await api(id ? 'collections/' + id : 'collections', id ? 'PUT' : 'POST', { name });
+    state.coll = saved.name;
+    closeDialog();
+    return render();
+  } catch (e) {
+    if (e.offline) throw e;
+    $('#cm').textContent = e.message;
+  }
+});
+
+const byId = (id) => collections.find((c) => c.id === +id);
+on('collectionMenu', (el) => {
+  const c = byId(el.dataset.id);
+  openDialog(html`
+    <h3>${c.name}</h3><p class="mut">${recipeCount(c.count)}</p>
+    <button data-act="renameCollection" data-id="${c.id}">Umbenennen</button>
+    <button class="g" data-act="deleteCollection" data-id="${c.id}">Löschen</button>
+    <button class="g" data-act="closeDialog">Abbrechen</button>`);
+});
+on('deleteCollection', async (el) => {
+  const c = byId(el.dataset.id);
+  const moved = c.count ? ` ${recipeCount(c.count)} ${c.count === 1 ? 'wird' : 'werden'} nach „${DEFAULT_COLLECTION}“ verschoben.` : '';
+  if (!confirm(`Sammlung „${c.name}“ löschen?${moved}`)) return;
+  await api('collections/' + c.id, 'DELETE');
+  state.coll = null;
+  closeDialog();
+  return render();
+});

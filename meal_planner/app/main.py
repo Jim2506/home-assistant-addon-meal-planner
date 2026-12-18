@@ -1,4 +1,5 @@
 import json
+import mimetypes
 import os
 import sqlite3
 from contextlib import contextmanager
@@ -24,6 +25,10 @@ if OPTS.get("anthropic_api_key"):
 if OPTS.get("model"):
     os.environ["ANTHROPIC_MODEL"] = OPTS["model"]
 from app import importer  # noqa: E402
+
+# Frontend ES modules must be served as JavaScript; some platforms (Windows registry) map .js to text/plain.
+mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("text/css", ".css")
 
 # MEAL_PLANNER_DATA overrides the data folder (tests, local dev); in HA it is /data.
 BASE = os.environ.get("MEAL_PLANNER_DATA") or ("/data" if os.path.isdir("/data") else ".")
@@ -187,6 +192,16 @@ class CheckByKeyIn(BaseModel):
 
 
 app = FastAPI()
+
+
+@app.middleware("http")
+async def revalidate_static(request: Request, call_next):
+    """Frontend files and thumbnails: always revalidate (cheap 304s), so phones never mix
+    cached modules of an old add-on version with new ones."""
+    response = await call_next(request)
+    if not request.url.path.startswith("/api/"):
+        response.headers.setdefault("Cache-Control", "no-cache")
+    return response
 
 # German labels for validation errors; FastAPI's default messages are English.
 FIELD_LABELS = {

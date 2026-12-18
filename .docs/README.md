@@ -14,6 +14,7 @@
   - [0009: Manual recipe entry and editing](decisions/0009-recipe-editor.md)
   - [0010: Shopping list that survives dead spots](decisions/0010-offline-shopping-list.md)
   - [0011: Collections as first-class objects, grid and search](decisions/0011-collections.md)
+  - [0012: Frontend as ES modules without a build step](decisions/0012-frontend-modules.md)
 
 ## Origin
 

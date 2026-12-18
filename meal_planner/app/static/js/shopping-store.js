@@ -1,0 +1,95 @@
+// Shopping list data with offline support (decision 0010). No DOM code here.
+//
+// The last server state is cached in localStorage. Check-offs, added items and "clear checked"
+// go into a persistent queue: they are applied to the displayed list immediately and replayed
+// in order once Home Assistant is reachable. Check-offs are addressed by (name, unit) because
+// item ids change on every server-side list rebuild.
+import { api } from './api.js';
+
+const PREFIX = 'meal_planner.';
+const store = {
+  get(key, fallback) {
+    try {
+      return JSON.parse(localStorage.getItem(PREFIX + key)) ?? fallback;
+    } catch {
+      return fallback;
+    }
+  },
+  set: (key, value) => localStorage.setItem(PREFIX + key, JSON.stringify(value)),
+};
+
+let online = true;
+let flushing = null;
+let sent = 0; // ops sent so far; detects fetches that raced with a send
+
+export const queue = () => store.get('queue', []);
+export const isOnline = () => online;
+export const markOffline = () => { online = false; };
+export const hasCache = () => store.get('shop', null) !== null;
+
+const sameItem = (item, op) =>
+  item.name.trim().toLowerCase() === op.name.trim().toLowerCase() && (item.unit || null) === (op.unit || null);
+
+// Cached server state with the pending queue applied. sig changes whenever the visible state does.
+export function current() {
+  const data = structuredClone(store.get('shop', { recipes: [], items: [] }));
+  for (const op of queue()) {
+    if (op.k === 'check') {
+      data.items.forEach((i) => { if (sameItem(i, op)) i.checked = op.checked ? 1 : 0; });
+    } else if (op.k === 'add') {
+      data.items.push({ id: null, name: op.name, amount: null, unit: null, category: 'Sonstiges', checked: 0, manual: 1, pending: 1 });
+    } else if (op.k === 'clear') {
+      data.items = data.items.filter((i) => !i.checked);
+    }
+  }
+  return { data, sig: JSON.stringify([data, online, queue().length]) };
+}
+
+// Queue a change: { k: 'check', name, unit, checked } | { k: 'add', name } | { k: 'clear' }
+export const enqueue = (op) => store.set('queue', [...queue(), op]);
+
+const send = (op) =>
+  op.k === 'check' ? api('shopping/check', 'POST', { name: op.name, unit: op.unit, checked: op.checked })
+    : op.k === 'add' ? api('shopping', 'POST', { name: op.name })
+      : api('shopping/checked', 'DELETE');
+
+// Replay the queue in order; stop at the first connection problem, drop ops the server rejects.
+export function flush() {
+  flushing ||= (async () => {
+    while (queue().length) {
+      const op = queue()[0];
+      try {
+        await send(op);
+        online = true;
+        sent++;
+      } catch (e) {
+        if (e.offline) {
+          online = false;
+          return;
+        }
+        console.warn('Änderung verworfen', op, e);
+      }
+      store.set('queue', queue().slice(1));
+    }
+  })().finally(() => { flushing = null; });
+  return flushing;
+}
+
+// Server state into the cache. A response that raced with a sent op is stale: fetch again.
+export async function fetchList() {
+  const before = sent;
+  try {
+    const data = await api('shopping');
+    if (before !== sent) return fetchList();
+    store.set('shop', data);
+    online = true;
+  } catch (e) {
+    if (!e.offline) throw e;
+    online = false;
+  }
+}
+
+export async function sync() {
+  await flush();
+  await fetchList();
+}

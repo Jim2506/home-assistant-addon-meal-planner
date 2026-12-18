@@ -23,7 +23,7 @@ meal_planner/
   translations/de.yaml     option labels in the HA config UI (German)
   app/main.py              FastAPI app: API, SQLite, shopping-list aggregation
   app/importer.py          Instagram/web page fetch + Claude extraction; also a standalone CLI
-  app/static/index.html    whole frontend: one file, vanilla JS, no build step
+  app/static/              frontend: index.html, css/app.css, js/ (ES modules, no build step)
   tests/                   pytest suite (not shipped in the image)
 ```
 
@@ -48,13 +48,23 @@ python -m app.importer "https://www.instagram.com/reel/XXXX/"   # test the impor
 
 ```sh
 cd meal_planner
-pytest              # offline: API, shopping rules, importer (~5 s)
+pytest              # offline: API, shopping rules, importer, frontend static checks (~6 s)
+pytest -m ui        # opt-in browser tests (Playwright; uses installed Edge, or UI_BROWSER_CHANNEL="" + `playwright install chromium`)
 pytest -m live      # opt-in, calls the real Anthropic API (needs ANTHROPIC_API_KEY, costs money)
 ```
 
-- Every behaviour change comes with tests. API behaviour goes in `tests/test_api.py`, pure shopping rules in `tests/test_shopping_logic.py`, import logic in `tests/test_importer.py`.
+- Every behaviour change comes with tests. API behaviour goes in `tests/test_api.py`, pure shopping rules in `tests/test_shopping_logic.py`, import logic in `tests/test_importer.py`, user flows in `tests/test_ui.py`. Run `pytest -m ui` after frontend changes.
 - `tests/conftest.py` isolates each test (temp DB via `main.DB`/`main.init_db()`) and **blocks network and LLM calls**; stub `importer.extract_recipe`, `fetch_page`, `fetch_caption` etc. explicitly with `monkeypatch`.
 - Tests are not part of the Docker image (`Dockerfile` copies only `app/`).
+
+## Frontend conventions
+
+See [0012](.docs/decisions/0012-frontend-modules.md).
+
+- Build markup with the `html` tag from `js/format.js`; it escapes interpolations. Never concatenate user data into markup strings; `raw()` only for constant markup.
+- No inline `on…=` handlers. Use `data-act` / `data-change` / `data-input` / `data-enter` / `data-toggle` with a handler registered via `on(name, (el, event) => …)`; pass arguments as `data-*` attributes.
+- Views register with `registerView(tab, fn)` and are imported in `js/app.js`.
+- Re-renders replace `#app`; don't redraw an input the user is typing in (see search in `collections.js`).
 
 ## Docs upkeep
 

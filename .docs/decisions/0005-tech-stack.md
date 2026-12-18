@@ -1,6 +1,6 @@
 # 0005: Tech stack
 
-- **Status:** accepted
+- **Status:** accepted; frontend structure revised by [0012](0012-frontend-modules.md)
 - **Date:** 2026-12 (initial project)
 
 > The original discussion of this choice was not recorded; the rationale below is reconstructed from the code.

@@ -1,0 +1,249 @@
+"""Browser tests (opt-in: pytest -m ui).
+
+Needs `pip install playwright` and a browser: by default the installed Microsoft Edge
+(UI_BROWSER_CHANNEL=msedge); set UI_BROWSER_CHANNEL="" to use Playwright's Chromium
+(`playwright install chromium`). The app runs in a background thread against the same
+per-test temporary database as the API tests; every test fails on JavaScript errors.
+"""
+import os
+import re
+import socket
+import threading
+import time
+from datetime import date
+
+import pytest
+
+from app import main
+
+pytestmark = pytest.mark.ui
+playwright_api = pytest.importorskip("playwright.sync_api")
+expect = playwright_api.expect
+PHONE = {"width": 390, "height": 820}
+
+
+@pytest.fixture(scope="session")
+def base_url():
+    import uvicorn
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(main.app, host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    while not server.started:
+        time.sleep(0.05)
+    yield f"http://127.0.0.1:{port}/"
+    server.should_exit = True
+    thread.join(5)
+
+
+@pytest.fixture(scope="session")
+def browser():
+    channel = os.environ.get("UI_BROWSER_CHANNEL", "msedge") or None
+    with playwright_api.sync_playwright() as p:
+        b = p.chromium.launch(channel=channel)
+        yield b
+        b.close()
+
+
+@pytest.fixture
+def open_page(browser, base_url):
+    """open_page(context=None) -> page on the app; collects JS errors and auto-accepts dialogs."""
+    errors, contexts = [], []
+
+    def make(context=None):
+        if context is None:
+            context = browser.new_context(viewport=PHONE)
+            contexts.append(context)
+        page = context.new_page()
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on("dialog", lambda d: (page.dialogs.append(d.message), d.accept()))
+        page.dialogs = []
+        page.goto(base_url)
+        return page
+
+    make.new_context = lambda: contexts.append(browser.new_context(viewport=PHONE)) or contexts[-1]
+    yield make
+    for c in contexts:
+        c.close()
+    assert errors == [], f"JavaScript errors: {errors}"
+
+
+def seed_recipe(client, title="Suppe", collection="", ingredients=None, servings=2):
+    ingredients = ingredients or [
+        {"name": "Kartoffeln", "amount": 500, "unit": "g", "category": "Obst & Gemüse"},
+        {"name": "Salz", "amount": None, "unit": None},
+        {"name": "Sahne", "amount": 200, "unit": "ml", "category": "Milch, Käse & Eier"},
+    ]
+    return client.post("/api/recipes", json={"title": title, "servings": servings, "collection": collection,
+                                             "ingredients": ingredients, "steps": ["Kochen"]}).json()["id"]
+
+
+def row(page, name):
+    return page.locator("label.row", has_text=name)
+
+
+# --- Recipes ---------------------------------------------------------------------------
+
+def test_manual_recipe_create_edit_and_validation(open_page):
+    pg = open_page()
+    pg.click("nav >> text=Sammlungen")
+    pg.click("text=+ Rezept hinzufügen")
+    pg.click("dialog >> text=Manuell eingeben")
+    pg.fill("#et", "Testsuppe")
+    pg.fill("#es", "3")
+    pg.fill("#ec", "Abends")
+    first = pg.locator("#ei .ing").nth(0)
+    first.locator(".ia").fill("1,5")
+    first.locator(".iu").select_option("kg")
+    first.locator(".in").fill("Kartoffeln")
+    first.locator(".ic").select_option("Obst & Gemüse")
+    pg.click("dialog >> text=+ Zutat")
+    second = pg.locator("#ei .ing").nth(1)
+    second.locator(".in").fill("Salz")
+    second.locator(".io").fill("nach Geschmack")
+    pg.click("dialog >> text=+ Zutat")  # empty row is ignored
+    pg.fill("#ez", "Schälen\n\nKochen")
+    pg.click("dialog >> text=Speichern")
+
+    expect(pg.locator("dialog h3")).to_have_text("Testsuppe")
+    expect(pg.locator("dialog ul li")).to_have_text(["1,5 kg Kartoffeln", "Salz (nach Geschmack)"])
+    expect(pg.locator("dialog ol li")).to_have_text(["Schälen", "Kochen"])
+
+    pg.click("dialog >> text=Bearbeiten")
+    expect(pg.locator("#ei .ing .ia").first).to_have_value("1,5")
+    pg.fill("#et", "")
+    pg.click("dialog >> text=Speichern")
+    expect(pg.locator("#em")).to_have_text("Bitte einen Titel eingeben.")
+    pg.fill("#et", "Testsuppe 2")
+    pg.locator("#ei .ing .ia").first.fill("abc")
+    pg.click("dialog >> text=Speichern")
+    expect(pg.locator("#em")).to_have_text("Menge bei „Kartoffeln“ ist keine Zahl.")
+    pg.locator("#ei .ing .ia").first.fill("1/2")
+    pg.click("dialog >> text=Speichern")
+    expect(pg.locator("dialog ul li").first).to_have_text("0,5 kg Kartoffeln")
+    pg.click("dialog >> text=Schließen")
+    expect(pg.locator(".tile", has_text="Abends")).to_contain_text("1 Rezept")
+
+
+# --- Planner and shopping list -----------------------------------------------------------
+
+def test_plan_cart_toggle_and_shopping_list(open_page, client):
+    seed_recipe(client)
+    pg = open_page()
+    pg.locator("button.add", has_text="+").first.click()
+    pg.click("dialog >> text=Speichern")
+    expect(pg.locator(".cart.on")).to_have_count(0)
+    pg.locator(".cart").first.click()
+    expect(pg.locator(".cart.on")).to_have_count(1)
+
+    pg.click("nav >> text=Einkaufsliste")
+    expect(pg.locator("details summary")).to_have_text("Für 1 Rezept")
+    expect(row(pg, "Kartoffeln")).to_contain_text("500 g")
+    row(pg, "Kartoffeln").locator("input").check()
+    expect(row(pg, "Kartoffeln")).to_have_class(re.compile(r"\bdone\b"))
+    pg.fill("#n", "Kaffee")
+    pg.press("#n", "Enter")
+    expect(row(pg, "Kaffee")).to_have_count(1)
+
+    pg.locator("details summary").click()
+    pg.locator("details button").click()
+    expect(pg.locator("details")).to_have_count(0)
+    expect(pg.locator("label.row span:first-child")).to_have_text(["Kaffee"])
+
+
+def test_week_button_adds_planned_meals(open_page, client):
+    rid = seed_recipe(client)
+    client.post("/api/plan", json={"day": date.today().isoformat(), "recipe_id": rid})
+    pg = open_page()
+    pg.click("text=Woche auf die Einkaufsliste")
+    expect(pg.locator("nav .on")).to_have_text("Einkaufsliste")
+    expect(pg.locator("details summary")).to_have_text("Für 1 Rezept")
+
+
+def test_offline_changes_are_queued_and_synced(open_page, client):
+    rid = seed_recipe(client)
+    pid = client.post("/api/plan", json={"day": date.today().isoformat(), "recipe_id": rid}).json()["id"]
+    client.post("/api/shopping/recipes", json={"plan_id": pid})
+    server = lambda: {i["name"]: i["checked"] for i in client.get("/api/shopping").json()["items"]}
+
+    ctx_a = open_page.new_context()
+    a, b = open_page(ctx_a), open_page()
+    for pg in (a, b):
+        pg.click("nav >> text=Einkaufsliste")
+        expect(row(pg, "Kartoffeln")).to_have_count(1)
+
+    ctx_a.set_offline(True)
+    row(a, "Kartoffeln").locator("input").check()
+    a.fill("#n", "Brot")
+    a.press("#n", "Enter")
+    expect(a.locator(".off")).to_contain_text("2 Änderungen")
+    expect(row(a, "Brot")).to_contain_text("⏳")
+    assert server() == {"Kartoffeln": 0, "Sahne": 0, "Salz": 0}
+
+    row(b, "Salz").locator("input").check()  # second phone, online
+    a.click("nav >> text=Planer")
+    expect(a.locator("#app h2")).to_have_text("Keine Verbindung")
+    a.click("nav >> text=Einkaufsliste")
+    a.locator("details summary").click()
+    a.locator("details button").click()
+    a.wait_for_timeout(300)
+    assert a.dialogs == ["Dafür ist eine Verbindung zu Home Assistant nötig."]
+    a.close()  # closed while offline: the queue must survive
+
+    ctx_a.set_offline(False)
+    a2 = open_page(ctx_a)
+    a2.click("nav >> text=Einkaufsliste")
+    expect(row(a2, "Brot")).not_to_contain_text("⏳")
+    expect(a2.locator(".off")).to_have_count(0)
+    assert server() == {"Kartoffeln": 1, "Sahne": 0, "Salz": 1, "Brot": 0}
+    expect(row(b, "Brot")).to_have_count(1, timeout=8000)  # picked up by polling
+
+
+# --- Collections -------------------------------------------------------------------------
+
+def test_collections_grid_search_rename_delete(open_page, client):
+    for title, coll, ing in [("Linsensuppe", "Mittag", "Rote Linsen"), ("Caesar Salad", "Mittag", "Hähnchen"),
+                             ("Flammkuchen", "Abends", "Speck"), ("Shakshuka", "", "Eier")]:
+        seed_recipe(client, title, coll, [{"name": ing, "amount": 1, "unit": "Stk."}])
+    pg = open_page()
+    pg.click("nav >> text=Sammlungen")
+    expect(pg.locator(".tile b")).to_have_text(["Alle Rezepte", "Unsortiert", "Mittag", "Abends"])
+    expect(pg.locator(".tile", has_text="Mittag")).to_contain_text("2 Rezepte")
+
+    pg.fill("#q", "hähnchen")
+    expect(pg.locator("#rv .card b")).to_have_count(1)
+    expect(pg.locator("#rv .card b")).to_contain_text("Caesar Salad")
+    assert pg.evaluate("document.activeElement.id") == "q"
+    pg.fill("#q", "xyz")
+    expect(pg.locator("#rv")).to_have_text("Keine Rezepte gefunden.")
+    pg.fill("#q", "")
+
+    pg.locator(".tile", has_text="Mittag").click()
+    expect(pg.locator("#app h2")).to_have_text("Mittag")
+    expect(pg.locator(".card")).to_have_count(2)
+    pg.click("text=⋯")
+    pg.click("dialog >> text=Umbenennen")
+    pg.fill("#cn", "Mittagessen")
+    pg.press("#cn", "Enter")
+    expect(pg.locator("#app h2")).to_have_text("Mittagessen")
+
+    pg.click("text=‹")
+    pg.click("text=Sammlung erstellen")
+    pg.fill("#cn", "abends")
+    pg.click("dialog >> text=Speichern")
+    expect(pg.locator("#cm")).to_have_text("Die Sammlung „Abends“ gibt es schon")
+    pg.fill("#cn", "Frühstück")
+    pg.click("dialog >> text=Speichern")
+    expect(pg.locator("#app h2")).to_have_text("Frühstück")
+    pg.click("text=+ Rezept hinzufügen")
+    expect(pg.locator("#k")).to_have_value("Frühstück")
+    pg.click("dialog >> text=Abbrechen")
+
+    pg.click("text=‹")
+    pg.locator(".tile", has_text="Abends").click()
+    pg.click("text=⋯")
+    pg.click("dialog >> text=Löschen")
+    expect(pg.locator(".tile b")).to_have_text(["Alle Rezepte", "Unsortiert", "Mittagessen", "Frühstück"])
+    assert pg.dialogs == ["Sammlung „Abends“ löschen? 1 Rezept wird nach „Unsortiert“ verschoben."]
