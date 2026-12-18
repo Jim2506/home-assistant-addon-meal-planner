@@ -42,6 +42,6 @@ Roughly by priority.
 
 ## Engineering
 
-- No CI yet. Browser tests (`pytest -m ui`) are opt-in and need a local browser; they cover the main flows but not every dialog.
+- Browser tests (`pytest -m ui`) cover the main flows but not every dialog. Live tests (`pytest -m live`) don't run in CI.
 - Only additive migrations (`ensure_column()` in `main.py`); no versioned migrations for renames or data changes.
 - `requirements.txt` is unpinned (reproducibility vs. fresh yt-dlp).
