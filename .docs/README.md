@@ -27,6 +27,7 @@
   - [0022: Two-way sync with a Home Assistant to-do list](decisions/0022-todo-sync.md)
   - [0023: Suggest probably identical ingredient names](decisions/0023-ingredient-suggestions.md)
   - [0024: Pin direct dependencies, except yt-dlp](decisions/0024-pinned-dependencies.md)
+  - [0025: Versioned schema migrations](decisions/0025-versioned-migrations.md)
 
 ## Origin
 

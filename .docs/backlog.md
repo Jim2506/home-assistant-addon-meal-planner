@@ -39,5 +39,4 @@ Roughly by priority.
 ## Engineering
 
 - Browser tests (`pytest -m ui`) cover the main flows but not every dialog. Live tests (`pytest -m live`) don't run in CI.
-- Only additive migrations (`ensure_column()` in `main.py`); no versioned migrations for renames or data changes.
 - Only direct dependencies are pinned ([0024](decisions/0024-pinned-dependencies.md)); transitive ones can still change on a rebuild.

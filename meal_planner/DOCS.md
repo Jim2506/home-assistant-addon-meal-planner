@@ -120,4 +120,4 @@ Der Essensplaner übernimmt Farben und Hell-/Dunkelmodus des in Home Assistant e
 
 ## Daten
 
-Rezepte, Plan und Liste liegen im Add-on-Datenordner und sind in Home-Assistant-Backups enthalten.
+Rezepte, Plan und Liste liegen im Add-on-Datenordner und sind in Home-Assistant-Backups enthalten. Bevor ein Update die Datenbank umbaut, legt das Add-on daneben eine Kopie an (`meal_planner.db.before-vN.bak`).
