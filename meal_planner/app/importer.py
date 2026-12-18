@@ -44,7 +44,7 @@ UNITS = ["g", "kg", "ml", "l", "EL", "TL", "Stk.", "Prise", "Bund", "Dose", "Pac
 # towards German output. See .docs/decisions/0002-language.md.
 RECIPE_TOOL = {
     "name": "save_recipe",
-    "description": "Speichert das aus dem Text extrahierte Rezept.",
+    "description": "Speichert das aus dem Text extrahierte Rezept. Immer genau einmal aufrufen, auch wenn kein Rezept gefunden wurde.",
     "input_schema": {
         "type": "object",
         "properties": {
@@ -79,6 +79,7 @@ RECIPE_TOOL = {
 }
 
 SYSTEM = f"""Du extrahierst Kochrezepte aus Instagram-Beschreibungstexten, aus Rezeptdaten von Webseiten oder aus dem Text von Rezept-Webseiten und gibst sie auf Deutsch strukturiert zurück.
+Antworte ausschließlich mit genau einem Aufruf des Werkzeugs save_recipe, ohne weiteren Text.
 Regeln:
 - Erfinde nichts. Nur Zutaten und Schritte, die im Text stehen oder sich eindeutig daraus ergeben. Fehlt eine Menge, ist amount null.
 - Ist der Text auf einer anderen Sprache, übersetze ins Deutsche.
@@ -281,17 +282,19 @@ def extract_recipe(caption, author=""):
     import anthropic
     msg = anthropic.Anthropic().messages.create(
         model=MODEL,
-        max_tokens=4000,
+        max_tokens=16000,  # room for thinking, which newer models do by default
         system=SYSTEM,
         tools=[RECIPE_TOOL],
-        tool_choice={"type": "tool", "name": "save_recipe"},
+        # Forcing the tool ({"type": "tool"}) is rejected by models that think; the prompt asks for the call instead.
+        tool_choice={"type": "auto", "disable_parallel_tool_use": True},
         messages=[{"role": "user", "content": f"Quelle: {author or 'unbekannt'}\n\nText:\n{caption}"}],
     )
     if msg.stop_reason == "max_tokens":
         raise RuntimeError("Antwort des Modells abgeschnitten (Rezept zu lang)")
     tool = next((b for b in msg.content if b.type == "tool_use"), None)
     if tool is None:
-        raise RuntimeError("Modell hat kein Rezept geliefert")
+        text = " ".join(getattr(b, "text", "") for b in msg.content if b.type == "text").strip()
+        raise RuntimeError("Modell hat kein Rezept geliefert" + (f": {text[:200]}" if text else ""))
     return tool.input
 
 
