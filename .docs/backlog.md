@@ -14,6 +14,39 @@ From [decision 0006](decisions/0006-continue-custom-addon.md), in order:
 Later: sharing. (HA to-do sync: done, see [0022](decisions/0022-todo-sync.md); plan suggestions: done, see [0028](decisions/0028-multi-day-planning.md).)
 Out of scope: prices/offers, product images.
 
+## Ideas
+
+Proposed improvements, not scheduled. ★ = recommended next. Move an item to a decision record when it is built.
+
+Planning and cooking (suggested as one batch: 1–4, from choosing what to cook to shopping for it):
+
+1. ★ **"Was kann ich damit kochen?"**: enter what is in the fridge ("Zucchini, Feta, Reis") and get recipes ranked by how many of those ingredients they use. Ingredient names are already unified ([0015](decisions/0015-ingredient-names.md)), so it needs no LLM call.
+2. ★ **Plan a whole week in one tap**: fill the empty days from the suggestions ([0028](decisions/0028-multi-day-planning.md)), varying the main ingredient (not pasta three times), then swap single days.
+3. **Day notes without a recipe** ("Essen gehen", "bei Oma"); suggestions and the week plan skip those days. Needs a small table.
+4. ★ **Share the shopping list as text** ("Liste teilen" via the Web Share API → WhatsApp, messages) for someone without HA access.
+
+Recipes:
+
+5. **Re-extract older recipes** with the current import rules (unified names, separate `prep`, [0030](decisions/0030-kitchen-batch-2.md)), catching what migration 10's word list missed.
+6. **A recipe in several collections** (tags cover part of it).
+7. **Duplicate detection by title or ingredients**, beyond the same link ([0026](decisions/0026-background-import.md)): the same recipe from a reel and from a blog.
+
+Home Assistant:
+
+8. ★ **Plan sensors as real entities** via MQTT discovery: unique IDs, renamable, kept across HA restarts ([0031](decisions/0031-plan-sensors.md)). Only for installations with an MQTT broker, so next to the REST states, not instead.
+9. **Timers on every device**: stored by the add-on instead of `localStorage` ([0032](decisions/0032-timers-to-taste-blueprints.md)), so a timer started on the phone also shows and rings on the kitchen tablet.
+
+Shopping list:
+
+10. **Undo for checking off** an item (snackbar "Rückgängig"), against mistaps while shopping. Small; fits into any batch.
+
+Import and engineering:
+
+11. **Instagram login for instaloader**, the fallback after yt-dlp (see Known limitations).
+12. **Lock transitive dependencies** with hashes (lock file), not only the direct ones ([0024](decisions/0024-pinned-dependencies.md)).
+
+Considered and dropped: offering matching recipes when an item is added to the list by hand (too clever for its use), nutrition values (LLM estimates are unreliable), a full offline app (the app can't open without a connection to HA anyway), per-store aisle layouts (stores differ, [0030](decisions/0030-kitchen-batch-2.md)).
+
 ## Known limitations
 
 Roughly by priority.
