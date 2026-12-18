@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.0
+
+- Safer updates of the database: before an update changes it, the add-on saves a copy (`meal_planner.db.before-vN.bak` in the add-on's data folder).
+
 ## 0.18.0
 
 - More reliable updates: the add-on's libraries are installed in tested versions instead of the newest of the day.

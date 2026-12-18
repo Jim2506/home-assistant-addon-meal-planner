@@ -41,7 +41,7 @@ One container, one process. The add-on is reachable only through HA ingress (no 
 
 Ingredient JSON (from the LLM tool schema): `{name, amount|null, unit|null, note|null, category}`. Units are limited to `g kg ml l EL TL Stk. Prise Bund Dose Packung`; categories to `importer.CATEGORIES`.
 
-Every request opens its own connection; multi-statement operations run in one transaction via `tx()`. Schema changes on existing databases go through `ensure_column()` at startup.
+Every request opens its own connection; multi-statement operations run in one transaction via `tx()`. Schema changes are versioned migrations (`MIGRATIONS`, `PRAGMA user_version`) applied at startup, with a backup `meal_planner.db.before-vN.bak` first ([0025](decisions/0025-versioned-migrations.md)).
 
 ## API
 

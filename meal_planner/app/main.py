@@ -107,20 +107,68 @@ SCHEMA = (
 
 
 def ensure_column(c, table, column, ddl):
-    """Minimal migration: add a column to an existing table if it is missing."""
+    """Add a column to an existing table if it is missing (idempotent, for migrations)."""
     if column not in {r["name"] for r in run(c, f"PRAGMA table_info({table})")}:
         run(c, f"ALTER TABLE {table} ADD COLUMN {ddl}")
+
+
+# --- Migrations (decision 0025) ------------------------------------------------------------
+# The schema version is SQLite's PRAGMA user_version: the number of migrations applied. At start,
+# the missing ones run in order, each in one transaction with the version bump. Append new
+# migrations at the end; never change, remove or reorder released ones. SCHEMA above stays as
+# the tables were before migration 1, so new and old databases take the same path.
+# Migrations 1-4 were ensure_column() calls before versioning existed; old databases may already
+# have some of these columns, so they are idempotent.
+MIGRATIONS = (
+    ("shopping.cleared", lambda c: ensure_column(c, "shopping", "cleared", "cleared INTEGER DEFAULT 0")),
+    ("recipes.rating", lambda c: ensure_column(c, "recipes", "rating", "rating INTEGER")),  # 1-5 stars, NULL = not rated
+    # The recipes' ingredient notes, e.g. "light", shown on the shopping list.
+    ("shopping.note", lambda c: ensure_column(c, "shopping", "note", "note TEXT")),
+    # 1: the import found no servings and assumed 2; cleared when the recipe is saved in the editor.
+    ("recipes.servings_guessed", lambda c: ensure_column(c, "recipes", "servings_guessed", "servings_guessed INTEGER DEFAULT 0")),
+)
+
+
+def schema_version(c):
+    return c.execute("PRAGMA user_version").fetchone()[0]
+
+
+def migrate():
+    """Apply missing migrations. Before changing a database with data, a copy is saved next to it
+    (meal_planner.db.before-vN.bak, overwritten by the next migration to vN)."""
+    c = sqlite3.connect(DB, timeout=15, isolation_level=None)  # transactions explicit: DDL must not autocommit
+    c.row_factory = sqlite3.Row
+    try:
+        version = schema_version(c)
+        if version > len(MIGRATIONS):
+            raise RuntimeError(f"database schema v{version} is newer than this add-on (v{len(MIGRATIONS)}); "
+                               "install the newer add-on version or restore a backup")
+        if version == len(MIGRATIONS):
+            return
+        if c.execute("SELECT EXISTS(SELECT 1 FROM recipes)").fetchone()[0]:
+            backup = sqlite3.connect(f"{DB}.before-v{len(MIGRATIONS)}.bak")
+            c.backup(backup)
+            backup.close()
+        for number, (name, step) in enumerate(MIGRATIONS[version:], version + 1):
+            c.execute("BEGIN IMMEDIATE")
+            try:
+                step(c)
+                c.execute(f"PRAGMA user_version={number}")
+                c.execute("COMMIT")
+            except BaseException:
+                c.execute("ROLLBACK")
+                raise
+            logging.getLogger("meal_planner.db").info("migration %d applied: %s", number, name)
+    finally:
+        c.close()
 
 
 def init_db():
     with tx() as c:
         for stmt in SCHEMA:
             run(c, stmt)
-        ensure_column(c, "shopping", "cleared", "cleared INTEGER DEFAULT 0")
-        ensure_column(c, "recipes", "rating", "rating INTEGER")  # 1-5 stars, NULL = not rated
-        ensure_column(c, "shopping", "note", "note TEXT")
-        # 1: the import found no servings and assumed 2; cleared when the recipe is saved in the editor.
-        ensure_column(c, "recipes", "servings_guessed", "servings_guessed INTEGER DEFAULT 0")  # notes of the recipes' ingredients, e.g. "light"
+    migrate()
+    with tx() as c:
         # Register the default and every collection name already used by recipes (oldest first).
         run(c, "INSERT OR IGNORE INTO collections(name) VALUES(?)", DEFAULT_COLLECTION)
         run(c, "INSERT OR IGNORE INTO collections(name) SELECT collection FROM recipes "

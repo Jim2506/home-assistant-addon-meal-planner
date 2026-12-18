@@ -38,7 +38,7 @@ meal_planner/
 - **Bump `version`** in `meal_planner/config.yaml` for every change that should reach HA; otherwise HA does not rebuild. Add an entry for the new version at the top of `meal_planner/CHANGELOG.md` (English, user-facing; HA shows it in the add-on's changelog).
 - The UI runs behind **ingress** under a dynamic path prefix: always use **relative** URLs (`api/...`, `thumbs/...`), never leading `/`.
 - Persistent data lives in `/data` (`meal_planner.db`, `thumbs/`); it is included in HA backups. Add-on options arrive in `/data/options.json`.
-- Schema changes: tables use `CREATE TABLE IF NOT EXISTS`; new columns on existing tables go through `ensure_column()` in `main.py` (runs at startup). Anything beyond adding columns needs a real migration.
+- Schema changes: append a step to `MIGRATIONS` in `main.py` (versioned via `PRAGMA user_version`, one transaction per step, backup before migrating; [0025](.docs/decisions/0025-versioned-migrations.md)). Never change or reorder released migrations; don't edit existing `SCHEMA` tables, only add new ones. Add a test to `tests/test_migrations.py`.
 
 ## Running locally
 
