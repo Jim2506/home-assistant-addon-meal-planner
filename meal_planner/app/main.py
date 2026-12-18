@@ -1,0 +1,357 @@
+import json
+import os
+import sqlite3
+from contextlib import contextmanager
+from datetime import date, timedelta
+from typing import Annotated
+
+import requests
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+# Add-on options must be in the environment before the importer is imported
+# (it reads ANTHROPIC_MODEL at import time).
+try:
+    OPTS = json.load(open("/data/options.json"))
+except Exception:
+    OPTS = {}
+if OPTS.get("anthropic_api_key"):
+    os.environ["ANTHROPIC_API_KEY"] = OPTS["anthropic_api_key"]
+if OPTS.get("model"):
+    os.environ["ANTHROPIC_MODEL"] = OPTS["model"]
+from app import importer  # noqa: E402
+
+BASE = "/data" if os.path.isdir("/data") else "."
+DB = f"{BASE}/meal_planner.db"
+THUMBS = f"{BASE}/thumbs"
+os.makedirs(THUMBS, exist_ok=True)
+
+
+COOKIES = (OPTS.get("instagram_cookies") or "").strip() or None
+
+
+@contextmanager
+def tx():
+    """One connection, one transaction: commit on success, roll back on error."""
+    c = sqlite3.connect(DB, timeout=15)
+    c.row_factory = sqlite3.Row
+    try:
+        with c:
+            yield c
+    finally:
+        c.close()
+
+
+def run(c, sql, *a):
+    cur = c.execute(sql, a)
+    return [dict(r) for r in cur.fetchall()] if cur.description else cur.lastrowid
+
+
+def q(sql, *a):
+    with tx() as c:
+        return run(c, sql, *a)
+
+
+SCHEMA = (
+    "CREATE TABLE IF NOT EXISTS recipes(id INTEGER PRIMARY KEY, title TEXT, servings INTEGER, collection TEXT, source_url TEXT, thumbnail TEXT, ingredients TEXT, steps TEXT)",
+    "CREATE TABLE IF NOT EXISTS plan(id INTEGER PRIMARY KEY, day TEXT, recipe_id INTEGER, servings INTEGER)",
+    # Recipes on the shopping list. plan_id is NULL for recipes added without a plan entry.
+    "CREATE TABLE IF NOT EXISTS shopping_recipes(id INTEGER PRIMARY KEY, plan_id INTEGER UNIQUE, recipe_id INTEGER NOT NULL, servings INTEGER NOT NULL)",
+    # manual=1: added by hand. manual=0: derived from shopping_recipes by rebuild_list().
+    # cleared=1: derived item removed via "clear checked"; hidden, but kept so a rebuild doesn't resurrect it.
+    "CREATE TABLE IF NOT EXISTS shopping(id INTEGER PRIMARY KEY, name TEXT, amount REAL, unit TEXT, category TEXT, checked INTEGER DEFAULT 0, manual INTEGER DEFAULT 0, cleared INTEGER DEFAULT 0)",
+)
+
+
+def ensure_column(c, table, column, ddl):
+    """Minimal migration: add a column to an existing table if it is missing."""
+    if column not in {r["name"] for r in run(c, f"PRAGMA table_info({table})")}:
+        run(c, f"ALTER TABLE {table} ADD COLUMN {ddl}")
+
+
+with tx() as _c:
+    for stmt in SCHEMA:
+        run(_c, stmt)
+    ensure_column(_c, "shopping", "cleared", "cleared INTEGER DEFAULT 0")
+
+
+class ImportIn(BaseModel):
+    url: str | None = None
+    caption: str | None = None
+    collection: str = "Unsortiert"
+
+
+class PlanIn(BaseModel):
+    day: date
+    recipe_id: int
+    servings: int | None = Field(None, ge=1)
+
+
+class ListRecipeIn(BaseModel):
+    """Either a plan entry, or a recipe (with optional servings) without plan entry."""
+    plan_id: int | None = None
+    recipe_id: int | None = None
+    servings: int | None = Field(None, ge=1)
+
+
+class RangeIn(BaseModel):
+    start: date  # inclusive
+    end: date  # exclusive
+
+
+class ItemIn(BaseModel):
+    name: str
+
+
+class CheckIn(BaseModel):
+    checked: bool
+
+
+app = FastAPI()
+
+
+# --- Recipes -----------------------------------------------------------------
+
+def parse_recipe(r):
+    r["ingredients"] = json.loads(r["ingredients"])
+    r["steps"] = json.loads(r["steps"])
+    return r
+
+
+@app.get("/api/recipes")
+def recipes():
+    return [parse_recipe(r) for r in q("SELECT * FROM recipes ORDER BY id DESC")]
+
+
+@app.post("/api/recipes/import")
+def import_recipe(b: ImportIn):
+    if not (b.url or b.caption):
+        raise HTTPException(400, "Link oder Beschreibungstext nötig")
+    try:
+        cookies = COOKIES if COOKIES and os.path.isfile(COOKIES) else None
+        r = importer.import_one(b.url, b.caption, cookies)
+    except Exception as e:
+        raise HTTPException(422, str(e))
+    rid = q(
+        "INSERT INTO recipes(title,servings,collection,source_url,ingredients,steps) VALUES(?,?,?,?,?,?)",
+        r["title"], r["servings"] or 2, b.collection, b.url,
+        json.dumps(r["ingredients"], ensure_ascii=False), json.dumps(r["steps"], ensure_ascii=False),
+    )
+    if r.get("thumbnail"):  # Instagram image URLs expire, so store a local copy
+        try:
+            img = requests.get(r["thumbnail"], timeout=20)
+            img.raise_for_status()
+            open(f"{THUMBS}/{rid}.jpg", "wb").write(img.content)
+            q("UPDATE recipes SET thumbnail=? WHERE id=?", f"thumbs/{rid}.jpg", rid)
+        except Exception:
+            pass
+    return {"id": rid, "title": r["title"]}
+
+
+@app.get("/api/recipes/{rid}")
+def recipe(rid: int):
+    r = q("SELECT * FROM recipes WHERE id=?", rid)
+    if not r:
+        raise HTTPException(404, "Rezept nicht gefunden")
+    return parse_recipe(r[0])
+
+
+@app.delete("/api/recipes/{rid}")
+def del_recipe(rid: int):
+    with tx() as c:
+        run(c, "DELETE FROM shopping_recipes WHERE recipe_id=?", rid)
+        run(c, "DELETE FROM plan WHERE recipe_id=?", rid)
+        run(c, "DELETE FROM recipes WHERE id=?", rid)
+        rebuild_list(c)
+    try:
+        os.remove(f"{THUMBS}/{rid}.jpg")
+    except OSError:
+        pass
+    return {"ok": True}
+
+
+# --- Plan --------------------------------------------------------------------
+
+@app.get("/api/plan")
+def get_plan(start: date, days: Annotated[int, Query(ge=1, le=62)] = 7):
+    """Plan entries in range; list_id is the shopping_recipes id if the entry is on the list."""
+    end = start + timedelta(days=days)
+    return q(
+        "SELECT p.id,p.day,p.servings,p.recipe_id,r.title,r.thumbnail,s.id list_id FROM plan p "
+        "JOIN recipes r ON r.id=p.recipe_id LEFT JOIN shopping_recipes s ON s.plan_id=p.id "
+        "WHERE p.day>=? AND p.day<? ORDER BY p.day,p.id",
+        start.isoformat(), end.isoformat(),
+    )
+
+
+@app.post("/api/plan")
+def add_plan(b: PlanIn):
+    rec = q("SELECT servings FROM recipes WHERE id=?", b.recipe_id)
+    if not rec:
+        raise HTTPException(404, "Rezept nicht gefunden")
+    return {"id": q("INSERT INTO plan(day,recipe_id,servings) VALUES(?,?,?)", b.day.isoformat(), b.recipe_id, b.servings or rec[0]["servings"])}
+
+
+@app.delete("/api/plan/{pid}")
+def del_plan(pid: int):
+    with tx() as c:
+        run(c, "DELETE FROM shopping_recipes WHERE plan_id=?", pid)
+        run(c, "DELETE FROM plan WHERE id=?", pid)
+        rebuild_list(c)
+    return {"ok": True}
+
+
+# --- Shopping list -----------------------------------------------------------
+# The list is driven by shopping_recipes; see .docs/decisions/0007-per-recipe-shopping-list.md.
+
+TO_BASE = {"kg": ("g", 1000), "l": ("ml", 1000)}
+CAT_ORDER = {c: n for n, c in enumerate(importer.CATEGORIES)}
+
+
+def aggregate(entries):
+    """Sum ingredients over entries {ps: wanted servings, rs: recipe servings, ingredients};
+    kg/l become g/ml. Keyed by (lowercased name, unit)."""
+    agg = {}
+    for p in entries:
+        f = (p["ps"] or p["rs"] or 1) / (p["rs"] or 1)
+        for i in json.loads(p["ingredients"]):
+            amt, unit = i.get("amount"), i.get("unit")
+            if amt is not None and unit in TO_BASE:
+                unit, m = TO_BASE[unit]
+                amt *= m
+            e = agg.setdefault(
+                (i["name"].strip().lower(), unit),
+                {"name": i["name"].strip(), "amount": None, "unit": unit,
+                 "category": i.get("category") or "Sonstiges"},
+            )
+            if amt is not None:
+                e["amount"] = round((e["amount"] or 0) + amt * f, 1)
+    return agg
+
+
+def needs_more(old_amount, new_amount):
+    """True if the list now asks for more than when the item was checked."""
+    if new_amount is None:
+        return False
+    return old_amount is None or new_amount > old_amount + 1e-9
+
+
+def rebuild_list(c):
+    """Recompute derived items from shopping_recipes. Manual items are untouched.
+
+    Checked/cleared state carries over per (name, unit), unless the required amount
+    grew (a newly added recipe needs more than what was already bought).
+    """
+    entries = run(
+        c,
+        "SELECT s.servings ps, r.servings rs, r.ingredients FROM shopping_recipes s "
+        "JOIN recipes r ON r.id=s.recipe_id",
+    )
+    agg = aggregate(entries)
+    old = {(r["name"].lower(), r["unit"]): r
+           for r in run(c, "SELECT name,unit,amount,checked,cleared FROM shopping WHERE manual=0")}
+    run(c, "DELETE FROM shopping WHERE manual=0")
+    for k, e in agg.items():
+        o = old.get(k)
+        keep = o is not None and not needs_more(o["amount"], e["amount"])
+        run(c, "INSERT INTO shopping(name,amount,unit,category,checked,cleared) VALUES(?,?,?,?,?,?)",
+            e["name"], e["amount"], e["unit"], e["category"],
+            o["checked"] if keep else 0, o["cleared"] if keep else 0)
+
+
+@app.get("/api/shopping")
+def shopping():
+    """Recipes on the list plus visible items (categories in store-walk order, not alphabetical)."""
+    with tx() as c:
+        recipes_on_list = run(
+            c,
+            "SELECT s.id,s.plan_id,s.recipe_id,s.servings,r.title,r.thumbnail,p.day FROM shopping_recipes s "
+            "JOIN recipes r ON r.id=s.recipe_id LEFT JOIN plan p ON p.id=s.plan_id "
+            "ORDER BY p.day IS NULL, p.day, s.id",
+        )
+        items = run(c, "SELECT id,name,amount,unit,category,checked,manual FROM shopping WHERE cleared=0")
+    items.sort(key=lambda i: (i["checked"], CAT_ORDER.get(i["category"], len(CAT_ORDER)), i["name"].lower()))
+    return {"recipes": recipes_on_list, "items": items}
+
+
+@app.post("/api/shopping/recipes")
+def add_list_recipe(b: ListRecipeIn):
+    with tx() as c:
+        if b.plan_id is not None:
+            p = run(c, "SELECT id,recipe_id,servings FROM plan WHERE id=?", b.plan_id)
+            if not p:
+                raise HTTPException(404, "Planeintrag nicht gefunden")
+            existing = run(c, "SELECT id FROM shopping_recipes WHERE plan_id=?", b.plan_id)
+            if existing:
+                return {"id": existing[0]["id"]}
+            lid = run(c, "INSERT INTO shopping_recipes(plan_id,recipe_id,servings) VALUES(?,?,?)",
+                      p[0]["id"], p[0]["recipe_id"], b.servings or p[0]["servings"])
+        elif b.recipe_id is not None:
+            r = run(c, "SELECT servings FROM recipes WHERE id=?", b.recipe_id)
+            if not r:
+                raise HTTPException(404, "Rezept nicht gefunden")
+            lid = run(c, "INSERT INTO shopping_recipes(plan_id,recipe_id,servings) VALUES(NULL,?,?)",
+                      b.recipe_id, b.servings or r[0]["servings"] or 1)
+        else:
+            raise HTTPException(400, "Planeintrag oder Rezept nötig")
+        rebuild_list(c)
+    return {"id": lid}
+
+
+@app.post("/api/shopping/recipes/range")
+def add_list_range(b: RangeIn):
+    """Put all plan entries in [start, end) on the list that aren't on it yet."""
+    with tx() as c:
+        added = c.execute(
+            "INSERT INTO shopping_recipes(plan_id,recipe_id,servings) "
+            "SELECT p.id,p.recipe_id,p.servings FROM plan p WHERE p.day>=? AND p.day<? "
+            "AND NOT EXISTS (SELECT 1 FROM shopping_recipes s WHERE s.plan_id=p.id)",
+            (b.start.isoformat(), b.end.isoformat()),
+        ).rowcount
+        rebuild_list(c)
+    return {"added": added}
+
+
+@app.delete("/api/shopping/recipes/{lid}")
+def del_list_recipe(lid: int):
+    with tx() as c:
+        run(c, "DELETE FROM shopping_recipes WHERE id=?", lid)
+        rebuild_list(c)
+    return {"ok": True}
+
+
+@app.post("/api/shopping")
+def add_item(b: ItemIn):
+    name = b.name.strip()
+    if not name:
+        raise HTTPException(400, "Name fehlt")
+    return {"id": q("INSERT INTO shopping(name,category,manual) VALUES(?,?,1)", name, "Sonstiges")}
+
+
+@app.delete("/api/shopping/checked")
+def clear_checked():
+    """Manual checked items are deleted; derived ones are hidden (see rebuild_list)."""
+    with tx() as c:
+        run(c, "DELETE FROM shopping WHERE checked=1 AND manual=1")
+        run(c, "UPDATE shopping SET cleared=1 WHERE checked=1 AND manual=0")
+    return {"ok": True}
+
+
+@app.delete("/api/shopping")
+def clear_list():
+    """Empty the whole list: recipes and all items."""
+    with tx() as c:
+        run(c, "DELETE FROM shopping_recipes")
+        run(c, "DELETE FROM shopping")
+    return {"ok": True}
+
+
+@app.patch("/api/shopping/{iid}")
+def check(iid: int, b: CheckIn):
+    q("UPDATE shopping SET checked=? WHERE id=?", int(b.checked), iid)
+    return {"ok": True}
+
+
+app.mount("/thumbs", StaticFiles(directory=THUMBS), name="thumbs")
+app.mount("/", StaticFiles(directory="app/static", html=True), name="static")

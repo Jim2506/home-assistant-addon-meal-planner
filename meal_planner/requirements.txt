@@ -1,0 +1,6 @@
+fastapi
+uvicorn
+requests
+anthropic
+yt-dlp
+instaloader

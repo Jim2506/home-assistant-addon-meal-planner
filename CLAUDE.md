@@ -1,0 +1,50 @@
+# CLAUDE.md
+
+Home Assistant add-on repository. One add-on: **Essensplaner** in [meal_planner/](meal_planner/). It imports recipes from Instagram links (LLM extraction into structured German recipes), plans them in a weekly planner, and builds a shopping list that is checked off on the phone while shopping.
+
+Architecture, data model and API: [.docs/architecture.md](.docs/architecture.md). Decisions: [.docs/decisions/](.docs/decisions/). Known gaps: [.docs/backlog.md](.docs/backlog.md).
+
+## Language convention
+
+- **English:** code, identifiers, comments, docstrings, commit messages, developer docs (this file, `.docs/`, root `README.md`), dev-facing CLI output of `app/importer.py`.
+- **German:** everything a user sees: UI text in `app/static/index.html`, error messages returned by the API (`HTTPException` details, `RuntimeError`s raised in the importer, since they reach the UI), add-on `name`/`description`/`panel_title`, `translations/de.yaml`, `meal_planner/DOCS.md`, category and unit names.
+- The LLM system prompt and tool schema in `importer.py` stay German on purpose (they steer German output). See [0002](.docs/decisions/0002-language.md).
+
+## Layout
+
+```
+repository.yaml            HA add-on repository manifest
+meal_planner/
+  config.yaml              add-on manifest (slug, ingress, options schema, version)
+  Dockerfile, requirements.txt
+  DOCS.md                  shown in HA's Documentation tab (German)
+  translations/de.yaml     option labels in the HA config UI (German)
+  app/main.py              FastAPI app: API, SQLite, shopping-list aggregation
+  app/importer.py          Instagram caption fetch + Claude extraction; also a standalone CLI
+  app/static/index.html    whole frontend: one file, vanilla JS, no build step
+```
+
+## Home Assistant rules
+
+- **Never change `slug`** (`meal_planner`) once installed: HA ties `/data` to it, so a new slug means losing the database.
+- **Bump `version`** in `meal_planner/config.yaml` for every change that should reach HA; otherwise HA does not rebuild.
+- The UI runs behind **ingress** under a dynamic path prefix: always use **relative** URLs (`api/...`, `thumbs/...`), never leading `/`.
+- Persistent data lives in `/data` (`meal_planner.db`, `thumbs/`); it is included in HA backups. Add-on options arrive in `/data/options.json`.
+- Schema changes: tables use `CREATE TABLE IF NOT EXISTS`; new columns on existing tables go through `ensure_column()` in `main.py` (runs at startup). Anything beyond adding columns needs a real migration.
+
+## Running locally
+
+```sh
+cd meal_planner
+pip install -r requirements.txt
+ANTHROPIC_API_KEY=... uvicorn app.main:app --port 8099   # outside HA, data goes to ./meal_planner.db and ./thumbs (gitignored)
+python -m app.importer "https://www.instagram.com/reel/XXXX/"   # test the import pipeline alone
+```
+
+There is no test suite yet. Verify API changes with FastAPI's `TestClient`, stubbing `importer.extract_recipe` to avoid API calls. Delete the generated `meal_planner.db`/`thumbs/` afterwards.
+
+## Docs upkeep
+
+- Record a new architectural or product decision as `.docs/decisions/NNNN-title.md` (next free number, format as in existing ones). Don't rewrite old decisions; supersede them.
+- Keep `.docs/architecture.md` in sync when the data model, API or HA integration changes.
+- Move items out of `.docs/backlog.md` when done.

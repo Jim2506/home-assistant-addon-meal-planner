@@ -1,0 +1,20 @@
+# Documentation
+
+- [architecture.md](architecture.md): components, data flow, data model, API, Home Assistant integration
+- [backlog.md](backlog.md): known limitations and open ideas
+- [decisions/](decisions/): architecture decision records (ADRs)
+  - [0001: Build a custom add-on instead of using Mealie/Tandoor](decisions/0001-custom-addon.md)
+  - [0002: English code, German UI](decisions/0002-language.md)
+  - [0003: Shopping list scope](decisions/0003-shopping-list-scope.md) (superseded by 0007)
+  - [0004: Recipe import pipeline](decisions/0004-import-pipeline.md)
+  - [0005: Tech stack](decisions/0005-tech-stack.md)
+  - [0006: Continue the custom add-on (Mealie re-evaluated)](decisions/0006-continue-custom-addon.md)
+  - [0007: Per-recipe shopping list](decisions/0007-per-recipe-shopping-list.md)
+
+## Origin
+
+Initial requirements (user, translated from German):
+
+> We use the app "was kann ich essen", where we can import recipe links from Instagram. Recipes can then be planned in a weekly planner and a shopping list is generated from the plan. I'd like to write an app for Home Assistant with the same functionality. Since Home Assistant is reachable on the go, the shopping list can be checked off while shopping.
+>
+> Mealie unfortunately can't import from Instagram, and ingredients are in English. Instagram import and German language are what really matter. I haven't looked at Tandoor yet. [Screenshots of the current app: categories within the recipe collection, planner, shopping list.] I imagine a dedicated tab in the HA navigation.

@@ -1,0 +1,13 @@
+configuration:
+  anthropic_api_key:
+    name: Anthropic-API-Key
+    description: Wird für die Rezept-Extraktion benötigt.
+  model:
+    name: Modell
+    description: Claude-Modell für die Rezept-Extraktion.
+  instagram_cookies:
+    name: Instagram-Cookies
+    description: >-
+      Optional. Pfad zu einer cookies.txt (Netscape-Format) eines eingeloggten
+      Instagram-Browsers, z. B. /share/instagram_cookies.txt. Hilft, wenn
+      Instagram Abrufe ohne Login blockiert.

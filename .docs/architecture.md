@@ -1,0 +1,74 @@
+# Architecture
+
+## Overview
+
+```
+HA sidebar tab (ingress iframe)
+  └─ index.html (vanilla JS) ──relative fetch──▶ FastAPI (uvicorn :8099)
+                                                  ├─ SQLite  /data/meal_planner.db
+                                                  ├─ images  /data/thumbs/<recipe_id>.jpg
+                                                  └─ importer.py
+                                                       ├─ yt-dlp / instaloader / HTML og-tags ─▶ Instagram
+                                                       └─ Anthropic Messages API (tool use) ─▶ structured recipe
+```
+
+One container, one process. The add-on is reachable only through HA ingress (no `ports:` in `config.yaml`), so HA handles authentication.
+
+## Home Assistant integration
+
+| Aspect | Where | Notes |
+|---|---|---|
+| Sidebar tab | `config.yaml` `ingress`, `panel_title`, `panel_icon` | Frontend must use relative URLs (ingress path prefix). |
+| Options | `config.yaml` `options`/`schema`, read from `/data/options.json` in `main.py` | API key is exported as `ANTHROPIC_API_KEY` before importing `importer`. |
+| Persistence | `/data` | Included in HA backups. Falls back to `.` when `/data` is missing (local dev). |
+| Cookies file | `map: [share:ro]` | Optional `instagram_cookies` path, typically under `/share`. |
+| Option labels | `translations/de.yaml` | German. |
+
+## Data model (SQLite)
+
+| Table | Columns | Notes |
+|---|---|---|
+| `recipes` | `id, title, servings, collection, source_url, thumbnail, ingredients, steps` | `ingredients`/`steps` are JSON text. `collection` is a free-text label ("Sammlung"). `thumbnail` is a relative path `thumbs/<id>.jpg` or NULL. Unknown servings default to 2. |
+| `plan` | `id, day, recipe_id, servings` | `day` is ISO `YYYY-MM-DD`. Deleted with its recipe. |
+| `shopping_recipes` | `id, plan_id, recipe_id, servings` | Recipes on the shopping list. `plan_id` UNIQUE, NULL when added from the collections. Deleted with its plan entry or recipe. |
+| `shopping` | `id, name, amount, unit, category, checked, manual, cleared` | `manual=1`: added by hand, never touched by rebuilds. `manual=0`: derived from `shopping_recipes`. `cleared=1`: derived item hidden via "clear checked". |
+
+Ingredient JSON (from the LLM tool schema): `{name, amount|null, unit|null, note|null, category}`. Units are limited to `g kg ml l EL TL Stk. Prise Bund Dose Packung`; categories to `importer.CATEGORIES`.
+
+Every request opens its own connection; multi-statement operations run in one transaction via `tx()`. Schema changes on existing databases go through `ensure_column()` at startup.
+
+## API
+
+All under the ingress root; JSON in/out; error `detail` strings are German (shown in the UI).
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `api/recipes` | All recipes incl. ingredients/steps, newest first |
+| GET | `api/recipes/{id}` | One recipe |
+| POST | `api/recipes/import` | `{url?, caption?, collection}`: run importer, store recipe, download thumbnail |
+| DELETE | `api/recipes/{id}` | Delete recipe, its plan entries and thumbnail |
+| GET | `api/plan?start=YYYY-MM-DD&days=7` | Plan entries in range, joined with title/thumbnail; `list_id` set if on the shopping list |
+| POST | `api/plan` | `{day, recipe_id, servings?}` |
+| DELETE | `api/plan/{id}` | Remove plan entry (and take it off the list) |
+| GET | `api/shopping` | `{recipes, items}`: recipes on the list (with plan day); visible items sorted unchecked first, category in store order, name |
+| POST | `api/shopping/recipes` | `{plan_id}` or `{recipe_id, servings?}`: put on the list (idempotent per plan entry) |
+| POST | `api/shopping/recipes/range` | `{start, end}` (end exclusive): put all plan entries in range on the list → `{added}` |
+| DELETE | `api/shopping/recipes/{id}` | Take a recipe off the list |
+| POST | `api/shopping` | `{name}`: manual item, category "Sonstiges" |
+| PATCH | `api/shopping/{id}` | `{checked}` |
+| DELETE | `api/shopping/checked` | Delete checked manual items, hide checked derived items |
+| DELETE | `api/shopping` | Empty the whole list |
+
+## Shopping list
+
+Driven by `shopping_recipes` ([0007](decisions/0007-per-recipe-shopping-list.md)). Every add/remove of a list recipe calls `rebuild_list()`, which recomputes all derived items with `aggregate()`.
+
+`aggregate()` in `main.py`: for each list recipe, factor = list servings / recipe servings. `kg`→`g` and `l`→`ml` before summing; ingredients are merged by `(lowercased name, unit)`. Amounts are rounded to one decimal. The frontend shows ≥1000 g/ml as kg/l again. Checked and cleared state carry over by the same key, unless the required amount grew (then the item is unchecked and visible again).
+
+## Frontend
+
+Single file `app/static/index.html`, no build step. Three tabs: Planer (🛒 per meal toggles it on the list, "Woche auf die Einkaufsliste"), Sammlungen (recipe dialog can put a recipe on the list), Einkaufsliste (collapsible "Für N Rezepte", "Liste leeren"). Full re-render via `innerHTML` after each action; all dynamic text goes through `esc()`. The shopping tab polls `api/shopping` every 5 s and re-renders only on change, and not while typing or while a dialog is open (multiple phones shopping at once).
+
+## Import pipeline
+
+See [0004](decisions/0004-import-pipeline.md).

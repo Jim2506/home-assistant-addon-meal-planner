@@ -1,0 +1,32 @@
+# Essensplaner
+
+Rezepte aus Instagram importieren, im Wochenplaner einplanen und daraus eine Einkaufsliste erstellen. Die Einkaufsliste lässt sich unterwegs über die Home-Assistant-App abhaken; mehrere Handys sehen Änderungen nach wenigen Sekunden.
+
+## Konfiguration
+
+| Option | Beschreibung |
+|---|---|
+| `anthropic_api_key` | API-Key von Anthropic. Wird für das Auslesen der Rezepte benötigt. |
+| `model` | Claude-Modell für das Auslesen. Standard: `claude-sonnet-5-5`. |
+| `instagram_cookies` | Optional. Pfad zu einer `cookies.txt` (Netscape-Format) eines Browsers, in dem Instagram eingeloggt ist, z. B. `/share/instagram_cookies.txt`. Hilft, wenn Instagram Abrufe ohne Login blockiert. |
+
+## Rezept importieren
+
+1. Reiter **Sammlungen** → **+ Rezept hinzufügen**
+2. Instagram-Link einfügen, Sammlung wählen, **Importieren**
+3. Klappt der Link nicht (z. B. weil Instagram blockiert), den Beschreibungstext des Beitrags kopieren und in das Textfeld einfügen. Der eingefügte Text hat dann Vorrang; der Link wird nur noch als Quelle gespeichert.
+
+Rezepte, deren Zutaten nur in den Kommentaren stehen („Kommentiere REZEPT“), können nicht importiert werden.
+
+## Einkaufsliste
+
+- **🛒 im Planer** setzt ein geplantes Gericht auf die Einkaufsliste oder nimmt es wieder herunter.
+- **Woche auf die Einkaufsliste** fügt alle Gerichte der angezeigten Woche hinzu, in der aktuellen Woche ab heute.
+- In einem Rezept aus den **Sammlungen** setzt **Auf die Einkaufsliste** das Rezept ohne Planung auf die Liste.
+- **Für N Rezepte** oben in der Liste zeigt, welche Rezepte enthalten sind; mit ✕ wird ein Rezept wieder entfernt.
+
+Mengen werden auf die Portionen umgerechnet und gleiche Zutaten zusammengefasst. Abgehakte Einträge bleiben abgehakt, außer ein neu hinzugefügtes Rezept braucht mehr davon. **Erledigt leeren** (🗑) räumt abgehakte Einträge weg, **Liste leeren** entfernt alles. Von Hand hinzugefügte Artikel bleiben erhalten, bis sie abgehakt und weggeräumt werden.
+
+## Daten
+
+Rezepte, Plan und Liste liegen im Add-on-Datenordner und sind in Home-Assistant-Backups enthalten.
