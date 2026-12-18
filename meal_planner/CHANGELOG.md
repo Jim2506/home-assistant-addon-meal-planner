@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.18.0
+
+- More reliable updates: the add-on's libraries are installed in tested versions instead of the newest of the day.
+
 ## 0.17.0
 
 - Recipe view: change the servings with − and + to recalculate the amounts; "Einplanen" and "Einkaufsliste" take the servings shown.

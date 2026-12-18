@@ -17,7 +17,7 @@ Architecture, data model and API: [.docs/architecture.md](.docs/architecture.md)
 repository.yaml            HA add-on repository manifest
 meal_planner/
   config.yaml              add-on manifest (slug, ingress, options schema, version)
-  Dockerfile, requirements.txt, requirements-dev.txt (adds pytest)
+  Dockerfile, requirements.txt, requirements-dev.txt (adds pytest); direct dependencies pinned, yt-dlp not (0024)
   pytest.ini
   DOCS.md                  shown in HA's Documentation tab (German)
   CHANGELOG.md             shown in HA's changelog, one section per version (English)
