@@ -73,7 +73,7 @@ All under the ingress root; JSON in/out; error `detail` strings are German (show
 
 Driven by `shopping_recipes` ([0007](decisions/0007-per-recipe-shopping-list.md)). Every add/remove of a list recipe calls `rebuild_list()`, which recomputes all derived items with `aggregate()`.
 
-`aggregate()` in `main.py`: for each list recipe, factor = list servings / recipe servings. `kg`→`g` and `l`→`ml` before summing; ingredients are merged by `(lowercased name, unit)`. Amounts are rounded to one decimal. The frontend shows ≥1000 g/ml as kg/l again. Checked and cleared state carry over by the same key, unless the required amount grew (then the item is unchecked and visible again).
+`aggregate()` in `main.py`: for each list recipe, factor = list servings / recipe servings. `kg`→`g` and `l`→`ml` before summing; ingredients are merged by `(lowercased name, unit)`. Amounts are rounded to one decimal. The frontend shows ≥1000 g/ml as kg/l again. Checked and cleared state carry over by the same key, unless the required amount grew (then the item is unchecked and visible again). The frontend shows items with the same name but different units as one row ("50 g + 2 EL") with one checkbox that checks all of them ([0015](decisions/0015-ingredient-names.md)).
 
 ## Frontend
 
@@ -97,7 +97,7 @@ Markup declares behaviour with `data-act` (click), `data-change`, `data-input`, 
 
 ## Import pipeline
 
-`importer.import_one()` routes: pasted text → directly to the LLM; Instagram URL → caption fetch ([0004](decisions/0004-import-pipeline.md)); other URL → schema.org via `recipe-scrapers`, else visible page text ([0008](decisions/0008-web-page-import.md)). Instagram fetches use the configured login, and failed ones name an expired or missing login ([0013](decisions/0013-instagram-login.md)). All paths end in `extract_recipe()` (one `save_recipe` tool call, asked for, not forced: [0014](decisions/0014-tool-call-not-forced.md)) so every recipe has the same German, structured shape.
+`importer.import_one()` routes: pasted text → directly to the LLM; Instagram URL → caption fetch ([0004](decisions/0004-import-pipeline.md)); other URL → schema.org via `recipe-scrapers`, else visible page text ([0008](decisions/0008-web-page-import.md)). The model gets the ingredient names already used in the app and reuses them for the same ingredient; variants (light, Bio, …) go into the note ([0015](decisions/0015-ingredient-names.md)). Instagram fetches use the configured login, and failed ones name an expired or missing login ([0013](decisions/0013-instagram-login.md)). All paths end in `extract_recipe()` (one `save_recipe` tool call, asked for, not forced: [0014](decisions/0014-tool-call-not-forced.md)) so every recipe has the same German, structured shape.
 
 ## Tests
 

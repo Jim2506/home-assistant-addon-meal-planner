@@ -63,10 +63,10 @@ RECIPE_TOOL = {
                 "items": {
                     "type": "object",
                     "properties": {
-                        "name": {"type": "string", "description": "Grundform ohne Mengen-/Zubereitungshinweise, z. B. 'Zwiebel'."},
+                        "name": {"type": "string", "description": "Grundprodukt ohne Mengen-, Zubereitungs- und Variantenhinweise, z. B. 'Zwiebel', 'Schmelzkäse'."},
                         "amount": {"type": ["number", "null"]},
                         "unit": {"type": ["string", "null"], "enum": UNITS + [None]},
-                        "note": {"type": ["string", "null"], "description": "z. B. 'gewürfelt', 'nach Belieben'."},
+                        "note": {"type": ["string", "null"], "description": "z. B. 'gewürfelt', 'nach Belieben', 'light'."},
                         "category": {"type": "string", "enum": CATEGORIES},
                     },
                     "required": ["name", "amount", "unit", "category"],
@@ -88,6 +88,9 @@ Regeln:
 - Mengen metrisch. Stückware als 'Stk.' mit dem Zählwort im Namen (z. B. 3 Stk. 'Knoblauchzehen').
 - Mengen beziehen sich auf die im Text genannte Portionszahl.
 - Bei Seitentext von Webseiten: nur das Hauptrezept übernehmen; Navigation, Kommentare, Werbung und weitere Rezeptvorschläge ignorieren.
+- Zutatennamen sind das Grundprodukt im Singular oder in der üblichen Einkaufsform (z. B. 'Zwiebel', 'Knoblauch', 'Haferflocken').
+- Produktvarianten wie light, fettarm, laktosefrei, Bio oder Markennamen gehören in note, nicht in den Namen (z. B. Name 'Schmelzkäse', note 'light').
+- Steht eine Liste bereits verwendeter Zutatennamen dabei und ist eine Zutat dieselbe wie dort, übernimm diesen Namen exakt (z. B. 'Knoblauch' statt 'Knoblauchzehen', 'Frühlingszwiebel' statt 'Lauchzwiebeln'). Bei Stückangaben wie Zehen gilt dann Stk. mit diesem Namen.
 - Kategorie je Zutat aus: {', '.join(CATEGORIES)}."""
 
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -278,7 +281,11 @@ def fetch_web(url):
 
 # --- Step 2: text -> structured German recipe ---------------------------------
 
-def extract_recipe(caption, author=""):
+KNOWN_NAMES_LIMIT = 500  # most frequent names sent along; keeps the prompt small
+
+
+def extract_recipe(caption, author="", known_names=()):
+    """known_names: ingredient names already used in the app; the model reuses them for the same ingredient."""
     import anthropic
     msg = anthropic.Anthropic().messages.create(
         model=MODEL,
@@ -287,7 +294,7 @@ def extract_recipe(caption, author=""):
         tools=[RECIPE_TOOL],
         # Forcing the tool ({"type": "tool"}) is rejected by models that think; the prompt asks for the call instead.
         tool_choice={"type": "auto", "disable_parallel_tool_use": True},
-        messages=[{"role": "user", "content": f"Quelle: {author or 'unbekannt'}\n\nText:\n{caption}"}],
+        messages=[{"role": "user", "content": prompt_text(caption, author, known_names)}],
     )
     if msg.stop_reason == "max_tokens":
         raise RuntimeError("Antwort des Modells abgeschnitten (Rezept zu lang)")
@@ -298,7 +305,15 @@ def extract_recipe(caption, author=""):
     return tool.input
 
 
-def import_one(url=None, caption=None, cookies=None, cookie_note=None):
+def prompt_text(caption, author, known_names):
+    text = f"Quelle: {author or 'unbekannt'}\n\nText:\n{caption}"
+    names = list(known_names)[:KNOWN_NAMES_LIMIT]
+    if names:
+        text += "\n\nBereits verwendete Zutatennamen:\n" + ", ".join(names)
+    return text
+
+
+def import_one(url=None, caption=None, cookies=None, cookie_note=None, known_names=()):
     if caption and caption.strip():
         # A pasted caption wins (typically the link fetch failed before).
         # The link is then only kept as source and, if possible, for the thumbnail.
@@ -314,7 +329,7 @@ def import_one(url=None, caption=None, cookies=None, cookie_note=None):
         meta = fetch_web(url)
     else:
         raise RuntimeError("Link oder Beschreibungstext nötig")
-    recipe = extract_recipe(meta["caption"], meta["author"])
+    recipe = extract_recipe(meta["caption"], meta["author"], known_names)
     recipe.update(source_url=url, thumbnail=meta["thumbnail"], fetch_method=meta["method"])
     if not recipe.get("recipe_found"):
         raise RuntimeError("kein Rezept im Text: " + (recipe.get("missing_reason") or "?"))

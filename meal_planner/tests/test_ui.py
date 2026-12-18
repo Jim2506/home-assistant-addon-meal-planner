@@ -135,7 +135,7 @@ def test_slow_import_is_not_cut_off(open_page, monkeypatch):
     """Imports take longer than the 8 s timeout of ordinary requests (yt-dlp, thinking model)."""
     from app import importer
 
-    def slow_import(url, caption, cookies, cookie_note=None):
+    def slow_import(url, caption, cookies, cookie_note=None, known_names=()):
         time.sleep(9)
         return {"recipe_found": True, "title": "Langsame Suppe", "servings": 2, "steps": ["Kochen"], "thumbnail": None,
                 "ingredients": [{"name": n, "amount": 1, "unit": "Stk.", "category": "Sonstiges"} for n in "ABC"]}
@@ -195,7 +195,7 @@ def test_collection_dropdowns_offer_all_collections(open_page, client, monkeypat
     for title, coll in [("Suppe", "Mittag"), ("Flammkuchen", "Abends")]:
         seed_recipe(client, title, coll)
     seen = {}
-    monkeypatch.setattr(importer, "import_one", lambda url, caption, cookies, cookie_note=None: seen.update(url=url) or {
+    monkeypatch.setattr(importer, "import_one", lambda url, caption, cookies, cookie_note=None, known_names=(): seen.update(url=url) or {
         "recipe_found": True, "title": "Salat", "servings": 2, "steps": [], "thumbnail": None,
         "ingredients": [{"name": n, "amount": 1, "unit": "Stk.", "category": "Sonstiges"} for n in "ABC"]})
     pg = open_page()
@@ -252,6 +252,30 @@ def test_plan_cart_toggle_and_shopping_list(open_page, client):
     pg.locator("details button").click()
     expect(pg.locator("details")).to_have_count(0)
     expect(pg.locator("label.row span:first-child")).to_have_text(["Kaffee"])
+
+
+def test_same_name_different_units_is_one_row(open_page, client):
+    butter = lambda amount, unit: {"name": "Butter", "amount": amount, "unit": unit, "category": "Milch, Käse & Eier"}
+    for title, ing in [("Kuchen", butter(50, "g")), ("Pfannkuchen", butter(2, "EL"))]:
+        rid = seed_recipe(client, title, ingredients=[ing, {"name": "Mehl", "amount": 100, "unit": "g"}])
+        client.post("/api/shopping/recipes", json={"recipe_id": rid})
+    server = lambda: sorted((i["unit"], i["checked"]) for i in client.get("/api/shopping").json()["items"] if i["name"] == "Butter")
+    pg = open_page()
+    pg.click("nav >> text=Einkaufsliste")
+    expect(row(pg, "Butter")).to_have_count(1)
+    expect(row(pg, "Butter").locator(".q")).to_have_text("50 g + 2 EL")
+    expect(row(pg, "Mehl").locator(".q")).to_have_text("200 g")
+
+    row(pg, "Butter").locator("input").check()
+    expect(pg.locator("h4", has_text="Erledigt")).to_have_count(1)
+    expect(row(pg, "Butter")).to_have_class(re.compile("done"))
+    pg.wait_for_timeout(500)
+    assert server() == [("EL", 1), ("g", 1)]
+
+    row(pg, "Butter").locator("input").uncheck()
+    expect(row(pg, "Butter")).not_to_have_class(re.compile("done"))
+    pg.wait_for_timeout(500)
+    assert server() == [("EL", 0), ("g", 0)]
 
 
 def test_week_button_adds_planned_meals(open_page, client):

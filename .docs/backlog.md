@@ -35,7 +35,8 @@ Roughly by priority.
 
 ## Shopping list
 
-- Ingredient names are merged only on exact (case-insensitive) match: "Zwiebel" and "Zwiebeln" stay separate.
+- Ingredient names are merged only on exact (case-insensitive) match. New imports reuse existing names ([0015](decisions/0015-ingredient-names.md)), but recipes imported earlier or typed in by hand can still differ ("Zwiebel" / "Zwiebeln"). Idea: a "Zutaten zusammenführen" page that renames an ingredient across all recipes.
+- Variants moved to the note ("light") aren't shown on the shopping list.
 - Merging an ingredient with and without amount loses the "n.B." hint.
 - Servings of a list entry are copied when added; there is no UI to change them afterwards.
 - Offline: the app can't be opened without a connection to HA (ingress); an item added offline can appear twice if the response was lost; conflicting offline checks are last-write-wins.

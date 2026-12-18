@@ -2,6 +2,7 @@ import json
 import mimetypes
 import os
 import sqlite3
+from collections import Counter
 from contextlib import contextmanager
 from datetime import date, timedelta
 from typing import Annotated, Literal
@@ -287,13 +288,24 @@ def update_recipe(rid: int, b: RecipeIn):
     return recipe(rid)
 
 
+def known_ingredient_names():
+    """Ingredient names used in recipes, most frequent first; per name (case ignored) its most used spelling."""
+    counts = Counter()
+    for row in q("SELECT ingredients FROM recipes"):
+        counts.update(i["name"].strip() for i in json.loads(row["ingredients"]) if i.get("name", "").strip())
+    best = {}
+    for name, n in counts.most_common():
+        best.setdefault(name.casefold(), name)
+    return list(best.values())
+
+
 @app.post("/api/recipes/import")
 def import_recipe(b: ImportIn):
     if not (b.url or b.caption):
         raise HTTPException(400, "Link oder Beschreibungstext nötig")
     try:
         cookies, note = instagram_login(OPTS)
-        r = importer.import_one(b.url, b.caption, cookies, cookie_note=note)
+        r = importer.import_one(b.url, b.caption, cookies, cookie_note=note, known_names=known_ingredient_names())
     except Exception as e:
         raise HTTPException(422, str(e))
     with tx() as c:

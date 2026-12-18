@@ -93,7 +93,7 @@ GOOD = {"recipe_found": True, "title": "T", "servings": 2, "steps": [],
 @pytest.fixture
 def seen(monkeypatch):
     calls = {}
-    monkeypatch.setattr(importer, "extract_recipe", lambda text, author="": calls.update(text=text) or dict(GOOD))
+    monkeypatch.setattr(importer, "extract_recipe", lambda text, author="", known_names=(): calls.update(text=text, names=known_names) or dict(GOOD))
     monkeypatch.setattr(importer, "fetch_caption", lambda url, cookies=None, note=None: calls.update(route="instagram", cookies=cookies, note=note)
                         or {"caption": "IG", "author": "", "thumbnail": None, "method": "yt-dlp"})
     monkeypatch.setattr(importer, "fetch_web", lambda url: calls.update(route="web")
@@ -118,6 +118,31 @@ def test_pasted_text_wins_over_link(seen):
     assert (seen["text"], r["thumbnail"], r["fetch_method"]) == ("Eingefügter Text", "https://img/x.jpg", "text")
 
 
+def test_known_names_reach_the_model(seen):
+    importer.import_one(caption="Text", known_names=["Knoblauch", "Zwiebel"])
+    assert seen["names"] == ["Knoblauch", "Zwiebel"]
+
+
+def test_prompt_lists_known_names():
+    text = importer.prompt_text("Rezepttext", "koch123", ["Knoblauch", "Schmelzkäse"])
+    assert text.startswith("Quelle: koch123\n\nText:\nRezepttext")
+    assert text.endswith("\n\nBereits verwendete Zutatennamen:\nKnoblauch, Schmelzkäse")
+
+
+def test_prompt_without_known_names_has_no_list():
+    assert "Zutatennamen" not in importer.prompt_text("Rezepttext", "", [])
+
+
+def test_prompt_caps_known_names(monkeypatch):
+    monkeypatch.setattr(importer, "KNOWN_NAMES_LIMIT", 2)
+    assert importer.prompt_text("x", "", ["A", "B", "C"]).endswith("Zutatennamen:\nA, B")
+
+
+def test_system_prompt_moves_variants_to_note():
+    assert "light" in importer.SYSTEM and "note" in importer.SYSTEM
+    assert "Bereits verwendete Zutatennamen" not in importer.SYSTEM  # the list goes into the user message
+
+
 def test_no_input_fails():
     with pytest.raises(RuntimeError):
         importer.import_one()
@@ -129,7 +154,7 @@ def test_no_input_fails():
     ({**GOOD, "ingredients": GOOD["ingredients"][:2]}, "nur 2 Zutaten"),
 ])
 def test_rejects_unusable_results(monkeypatch, result, message):
-    monkeypatch.setattr(importer, "extract_recipe", lambda text, author="": dict(result))
+    monkeypatch.setattr(importer, "extract_recipe", lambda text, author="", known_names=(): dict(result))
     with pytest.raises(RuntimeError, match=message):
         importer.import_one(caption="irgendwas")
 
@@ -277,8 +302,9 @@ def test_extract_returns_tool_input(monkeypatch, real_extract):
 def test_extract_does_not_force_the_tool(monkeypatch, real_extract):
     """Models that think reject tool_choice "tool"/"any"; the prompt asks for the call instead."""
     request = fake_anthropic(monkeypatch, blocks=[types.SimpleNamespace(type="tool_use", input={})])
-    importer.extract_recipe("text")
+    importer.extract_recipe("text", known_names=["Knoblauch"])
     assert request["tool_choice"]["type"] == "auto"
+    assert request["messages"][0]["content"].endswith("Zutatennamen:\nKnoblauch")
     assert [t["name"] for t in request["tools"]] == ["save_recipe"]
     assert "save_recipe" in request["system"]
 
