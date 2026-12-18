@@ -2,6 +2,7 @@
 import { api } from '../api.js';
 import { $, on, registerView, render, setApp, state } from '../core.js';
 import { dayShort, fmt, html, recipeCount, sleep } from '../format.js';
+import { icon } from '../icons.js';
 import * as list from '../shopping-store.js';
 
 const POLL_MS = 5000;
@@ -31,9 +32,9 @@ function build() {
 
   const itemRow = (g) => html`
     <label class="row ${g.checked ? 'done' : ''}">
-      <span>${g.name}${g.pending ? html` <small class="mut" title="noch nicht übertragen">⏳</small>` : ''}</span>
-      <span class="q">${g.quantity}</span>
       <input type="checkbox" data-change="checkItem" data-keys="${JSON.stringify(g.keys)}" ${g.checked ? html`checked` : ''}>
+      <span>${g.name}${g.pending ? html` <small class="mut pending" title="noch nicht übertragen">${icon('pending')}</small>` : ''}</span>
+      <span class="q">${g.quantity}</span>
     </label>`;
   const groups = groupItems(items);
   const open = groups.filter((g) => !g.checked);
@@ -41,20 +42,21 @@ function build() {
   const categories = [...new Set(open.map((i) => i.category))]; // server sorts in store order
 
   return html`
-    <div class="hd"><h2>Einkaufsliste</h2>${recipes.length || items.length ? html`<button class="g" data-act="clearList">Liste leeren</button>` : ''}</div>
-    ${list.isOnline() ? '' : html`<p class="off">Offline – ${pending
+    <div class="hd"><h2>Einkaufsliste</h2>${recipes.length || items.length ? html`<button class="btn danger" data-act="clearList">Liste leeren</button>` : ''}</div>
+    ${list.isOnline() ? '' : html`<p class="off">${icon('offline')}<span>Offline – ${pending
       ? `${pending} ${pending === 1 ? 'Änderung wird' : 'Änderungen werden'} übertragen, sobald wieder Verbindung besteht.`
-      : 'die Liste zeigt den letzten Stand.'}</p>`}
+      : 'die Liste zeigt den letzten Stand.'}</span></p>`}
     ${recipes.length ? html`
       <details ${state.recipesOpen ? html`open` : ''} data-toggle="toggleListRecipes">
         <summary>Für ${recipeCount(recipes.length)}</summary>
         ${recipes.map((r) => html`<div class="row"><span>${r.title} <small class="mut">· ${r.servings} Port.${r.day ? ' · ' + dayShort(r.day) : ''}</small></span>
-          <button class="g" data-act="unlistRecipe" data-id="${r.id}">✕</button></div>`)}
+          <button class="icon-btn" data-act="unlistRecipe" data-id="${r.id}" title="Von der Liste nehmen" aria-label="Von der Liste nehmen">${icon('close')}</button></div>`)}
       </details>` : ''}
-    ${items.length ? '' : html`<p class="row mut">Die Liste ist leer. Im Planer mit 🛒 Rezepte hinzufügen.</p>`}
-    ${categories.map((c) => html`<h4>${c}</h4>${open.filter((i) => i.category === c).map(itemRow)}`)}
-    ${done.length ? html`<h4>Erledigt <button class="g" data-act="clearChecked" title="Erledigte entfernen">🗑</button></h4>${done.map(itemRow)}` : ''}
-    <div class="row"><input id="n" placeholder="Artikel hinzufügen …" data-enter="addItem"><button data-act="addItem">+</button></div>`;
+    ${items.length ? '' : html`<p class="empty">Die Liste ist leer. Rezepte kommen im Planer über den Einkaufswagen dazu.</p>`}
+    ${categories.map((c) => html`<h4>${c}</h4><div class="list">${open.filter((i) => i.category === c).map(itemRow)}</div>`)}
+    ${done.length ? html`<h4>Erledigt <button class="icon-btn" data-act="clearChecked" title="Erledigte entfernen" aria-label="Erledigte entfernen">${icon('delete')}</button></h4>
+      <div class="list">${done.map(itemRow)}</div>` : ''}
+    <div class="bar"><input id="n" placeholder="Artikel hinzufügen …" data-enter="addItem"><button class="btn round" data-act="addItem" title="Hinzufügen" aria-label="Hinzufügen">${icon('plus')}</button></div>`;
 }
 
 // Items with the same name (case ignored) but different units are one row: "50 g + 2 EL", one

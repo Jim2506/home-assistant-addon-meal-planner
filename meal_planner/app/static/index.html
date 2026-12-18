@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>Essensplaner</title>
   <link rel="icon" href="data:,">
   <!-- Relative URLs only: the app is served under HA's ingress path prefix. -->
@@ -12,9 +12,10 @@
 <body>
   <div id="app"></div>
   <nav>
-    <button data-act="tab" data-tab="rec">Sammlungen</button>
-    <button data-act="tab" data-tab="plan">Planer</button>
-    <button data-act="tab" data-tab="shop">Einkaufsliste</button>
+    <!-- js/app.js puts the icon into each .pill -->
+    <button data-act="tab" data-tab="rec"><span class="pill" data-icon="collections"></span>Sammlungen</button>
+    <button data-act="tab" data-tab="plan"><span class="pill" data-icon="planner"></span>Planer</button>
+    <button data-act="tab" data-tab="shop"><span class="pill" data-icon="shopping"></span>Einkaufsliste</button>
   </nav>
   <dialog id="dlg"></dialog>
 </body>

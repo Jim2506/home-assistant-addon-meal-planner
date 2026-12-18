@@ -44,3 +44,13 @@ def test_no_inline_event_handlers():
     """ES modules have no globals; inline on...= handlers would silently fail."""
     for path, text in SOURCES.items():
         assert not re.search(r"""\son(click|change|input|keydown|toggle)=""", text), path.name
+
+
+def test_every_icon_used_exists():
+    defined = set(re.findall(r"^  (\w+): \"M", SOURCES[STATIC / "js" / "icons.js"], re.M))
+    used = set()
+    for text in SOURCES.values():
+        used |= set(re.findall(r"""\bicon\('(\w+)'\)""", text)) | set(re.findall(r'data-icon="(\w+)"', text))
+        used |= {name for pair in re.findall(r"""\bicon\([^)]*\?\s*'(\w+)'\s*:\s*'(\w+)'\)""", text) for name in pair}
+    assert used, "no icons found - did the icon convention change?"
+    assert used <= defined, f"unknown icons: {sorted(used - defined)}"
