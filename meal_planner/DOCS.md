@@ -83,7 +83,8 @@ Für längere Rezepte geht es oft schneller, den Text in das Textfeld beim Impor
 - **✕** an einem Gericht nimmt es aus dem Plan; **Rückgängig** im Hinweis unten holt es zurück.
 - **Woche auf die Einkaufsliste** fügt alle Gerichte der angezeigten Woche hinzu, in der aktuellen Woche ab heute.
 - In einem Rezept aus den **Sammlungen** setzt **Einkaufsliste** das Rezept ohne Planung auf die Liste.
-- **Für N Rezepte** oben in der Liste zeigt, welche Rezepte enthalten sind; mit ✕ wird ein Rezept wieder entfernt.
+- **Für N Rezepte** oben in der Liste zeigt, welche Rezepte enthalten sind. Mit **−** und **+** ändert man die Portionen, für die eingekauft wird (der Planer behält seine Portionen); mit ✕ wird ein Rezept wieder entfernt.
+- Hinweise aus den Rezepten stehen klein unter dem Artikel, z. B. „light“ unter Schmelzkäse.
 
 Mengen werden auf die Portionen umgerechnet und gleiche Zutaten zusammengefasst. Dieselbe Zutat in verschiedenen Einheiten steht in einer Zeile, z. B. „Butter 50 g + 2 EL“; ein Haken hakt alles ab. Abgehakte Einträge bleiben abgehakt, außer ein neu hinzugefügtes Rezept braucht mehr davon. Der Papierkorb bei **Erledigt** räumt abgehakte Einträge weg, **Liste leeren** entfernt alles. Von Hand hinzugefügte Artikel bleiben erhalten, bis sie abgehakt und weggeräumt werden.
 

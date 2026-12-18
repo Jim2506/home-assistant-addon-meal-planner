@@ -25,7 +25,7 @@ def test_converts_kg_and_l_to_base_units_before_summing():
 def test_merges_case_insensitively_and_keeps_first_spelling():
     agg = aggregate([entry(2, 2, ("Zwiebel ", 1, "Stk.")), entry(2, 2, ("zwiebel", 2, "Stk."))])
     assert list(agg) == [("zwiebel", "Stk.")]
-    assert agg[("zwiebel", "Stk.")] == {"name": "Zwiebel", "amount": 3, "unit": "Stk.", "category": "Sonstiges"}
+    assert agg[("zwiebel", "Stk.")] == {"name": "Zwiebel", "amount": 3, "unit": "Stk.", "category": "Sonstiges", "note": None}
 
 
 def test_different_units_stay_separate():
@@ -53,3 +53,11 @@ def test_missing_servings_count_as_factor_one():
 ])
 def test_needs_more(old, new, expected):
     assert needs_more(old, new) is expected
+
+
+def test_notes_are_collected_without_duplicates():
+    def with_note(note):
+        return {"ps": 2, "rs": 2, "ingredients": json.dumps([{"name": "Schmelzkäse", "amount": 100, "unit": "g", "note": note}])}
+    agg = aggregate([with_note("light"), with_note("Light"), with_note(None), with_note("Bio")])
+    assert agg[("schmelzkäse", "g")]["note"] == "light, Bio"
+    assert aggregate([with_note("")])[("schmelzkäse", "g")]["note"] is None

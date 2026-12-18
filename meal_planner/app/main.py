@@ -114,6 +114,7 @@ def init_db():
             run(c, stmt)
         ensure_column(c, "shopping", "cleared", "cleared INTEGER DEFAULT 0")
         ensure_column(c, "recipes", "rating", "rating INTEGER")  # 1-5 stars, NULL = not rated
+        ensure_column(c, "shopping", "note", "note TEXT")  # notes of the recipes' ingredients, e.g. "light"
         # Register the default and every collection name already used by recipes (oldest first).
         run(c, "INSERT OR IGNORE INTO collections(name) VALUES(?)", DEFAULT_COLLECTION)
         run(c, "INSERT OR IGNORE INTO collections(name) SELECT collection FROM recipes "
@@ -189,6 +190,10 @@ class PlanIn(BaseModel):
     day: date
     recipe_id: int
     servings: int | None = Field(None, ge=1)
+
+
+class ListServingsIn(BaseModel):
+    servings: int = Field(ge=1, le=100)
 
 
 class ListRecipeIn(BaseModel):
@@ -565,7 +570,8 @@ CAT_ORDER = {c: n for n, c in enumerate(importer.CATEGORIES)}
 
 def aggregate(entries):
     """Sum ingredients over entries {ps: wanted servings, rs: recipe servings, ingredients};
-    kg/l become g/ml. Keyed by (lowercased name, unit)."""
+    kg/l become g/ml. Keyed by (lowercased name, unit). Notes ("light", "Bio") are collected
+    without duplicates, so variants moved to the note stay visible on the list."""
     agg = {}
     for p in entries:
         f = (p["ps"] or p["rs"] or 1) / (p["rs"] or 1)
@@ -577,10 +583,13 @@ def aggregate(entries):
             e = agg.setdefault(
                 (i["name"].strip().lower(), unit),
                 {"name": i["name"].strip(), "amount": None, "unit": unit,
-                 "category": i.get("category") or "Sonstiges"},
+                 "category": i.get("category") or "Sonstiges", "note": None},
             )
             if amt is not None:
                 e["amount"] = round((e["amount"] or 0) + amt * f, 1)
+            note = (i.get("note") or "").strip()
+            if note and note.lower() not in [n.lower() for n in (e["note"] or "").split(", ") if n]:
+                e["note"] = f'{e["note"]}, {note}' if e["note"] else note
     return agg
 
 
@@ -609,8 +618,8 @@ def rebuild_list(c):
     for k, e in agg.items():
         o = old.get(k)
         keep = o is not None and not needs_more(o["amount"], e["amount"])
-        run(c, "INSERT INTO shopping(name,amount,unit,category,checked,cleared) VALUES(?,?,?,?,?,?)",
-            e["name"], e["amount"], e["unit"], e["category"],
+        run(c, "INSERT INTO shopping(name,amount,unit,category,note,checked,cleared) VALUES(?,?,?,?,?,?,?)",
+            e["name"], e["amount"], e["unit"], e["category"], e["note"],
             o["checked"] if keep else 0, o["cleared"] if keep else 0)
 
 
@@ -624,7 +633,7 @@ def shopping():
             "JOIN recipes r ON r.id=s.recipe_id LEFT JOIN plan p ON p.id=s.plan_id "
             "ORDER BY p.day IS NULL, p.day, s.id",
         )
-        items = run(c, "SELECT id,name,amount,unit,category,checked,manual FROM shopping WHERE cleared=0")
+        items = run(c, "SELECT id,name,amount,unit,category,note,checked,manual FROM shopping WHERE cleared=0")
     items.sort(key=lambda i: (i["checked"], CAT_ORDER.get(i["category"], len(CAT_ORDER)), i["name"].lower()))
     return {"recipes": recipes_on_list, "items": items}
 
@@ -665,6 +674,17 @@ def add_list_range(b: RangeIn):
         ).rowcount
         rebuild_list(c)
     return {"added": added}
+
+
+@app.put("/api/shopping/recipes/{lid}")
+def set_list_servings(lid: int, b: ListServingsIn):
+    """Servings to buy for one recipe on the list; the plan entry keeps its own servings."""
+    with tx() as c:
+        if not run(c, "SELECT id FROM shopping_recipes WHERE id=?", lid):
+            raise HTTPException(404, "Rezept ist nicht auf der Einkaufsliste")
+        run(c, "UPDATE shopping_recipes SET servings=? WHERE id=?", b.servings, lid)
+        rebuild_list(c)
+    return {"ok": True}
 
 
 @app.delete("/api/shopping/recipes/{lid}")

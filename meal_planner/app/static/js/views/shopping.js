@@ -33,7 +33,7 @@ function build() {
   const itemRow = (g) => html`
     <label class="row ${g.checked ? 'done' : ''}">
       <input type="checkbox" data-change="checkItem" data-keys="${JSON.stringify(g.keys)}" ${g.checked ? html`checked` : ''}>
-      <span>${g.name}${g.pending ? html` <small class="mut pending" title="noch nicht übertragen">${icon('pending')}</small>` : ''}</span>
+      <span>${g.name}${g.pending ? html` <small class="mut pending" title="noch nicht übertragen">${icon('pending')}</small>` : ''}${g.note ? html`<small class="note">${g.note}</small>` : ''}</span>
       <span class="q">${g.quantity}</span>
     </label>`;
   const groups = groupItems(items);
@@ -49,7 +49,14 @@ function build() {
     ${recipes.length ? html`
       <details ${state.recipesOpen ? html`open` : ''} data-toggle="toggleListRecipes">
         <summary>Für ${recipeCount(recipes.length)}</summary>
-        ${recipes.map((r) => html`<div class="row"><span>${r.title} <small class="mut">· ${r.servings} Port.${r.day ? ' · ' + dayShort(r.day) : ''}</small></span>
+        ${recipes.map((r) => html`<div class="row list-recipe"><span>${r.title}${r.day ? html`<small class="mut">${dayShort(r.day)}</small>` : ''}</span>
+          <span class="stepper" role="group" aria-label="Portionen für ${r.title}">
+            <button class="icon-btn" data-act="listServings" data-id="${r.id}" data-delta="-1" ${r.servings <= 1 ? html`disabled` : ''}
+              title="Weniger Portionen" aria-label="Weniger Portionen">${icon('minus')}</button>
+            <b>${r.servings}</b>
+            <button class="icon-btn" data-act="listServings" data-id="${r.id}" data-delta="1" ${r.servings >= 100 ? html`disabled` : ''}
+              title="Mehr Portionen" aria-label="Mehr Portionen">${icon('plus')}</button>
+          </span>
           <button class="icon-btn" data-act="unlistRecipe" data-id="${r.id}" title="Von der Liste nehmen" aria-label="Von der Liste nehmen">${icon('close')}</button></div>`)}
       </details>` : ''}
     ${items.length ? '' : html`<p class="empty">Die Liste ist leer. Rezepte kommen im Planer über den Einkaufswagen dazu.</p>`}
@@ -77,6 +84,7 @@ function groupItems(items) {
       quantity: members.filter((i) => !(i.manual && i.amount == null)).map((i) => fmt(i.amount, i.unit)).filter(Boolean).join(' + '),
       keys: members.map((i) => [i.name, i.unit ?? null]),
       checked: members.every((i) => i.checked),
+      note: [...new Set(members.flatMap((i) => (i.note ? i.note.split(', ') : [])))].join(', '),
       pending: members.some((i) => i.pending),
     };
   });
@@ -110,6 +118,19 @@ async function needsServer(request) {
   }
 }
 on('clearList', async () => (await ask('Ganze Einkaufsliste leeren?', { ok: 'Leeren', danger: true })) && needsServer(() => api('shopping', 'DELETE')));
+// Counts from the number shown and updates it at once, so fast taps add up; requests run in order.
+let servingsQueue = Promise.resolve();
+on('listServings', (el) => {
+  const stepper = el.closest('.stepper');
+  const shown = stepper.querySelector('b');
+  const servings = Math.min(100, Math.max(1, +shown.textContent + +el.dataset.delta));
+  shown.textContent = servings;
+  const [less, more] = stepper.querySelectorAll('button');
+  less.disabled = servings <= 1;
+  more.disabled = servings >= 100;
+  servingsQueue = servingsQueue.catch(() => {}).then(() => needsServer(() => api('shopping/recipes/' + el.dataset.id, 'PUT', { servings })));  // a failed request doesn't block the next
+  return servingsQueue;
+});
 on('unlistRecipe', (el) => needsServer(() => api('shopping/recipes/' + el.dataset.id, 'DELETE')));
 
 // Keep the list live (several phones) and the queue flushed.

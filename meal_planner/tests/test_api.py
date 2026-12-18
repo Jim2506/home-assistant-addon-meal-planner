@@ -576,3 +576,33 @@ def test_rating_out_of_range_is_rejected_in_german(client, make_recipe, rating):
 
 def test_rating_unknown_recipe_is_404(client):
     assert client.put("/api/recipes/999/rating", json={"rating": 3}).status_code == 404
+
+
+def test_list_servings_can_be_changed(client, make_recipe):
+    rid = make_recipe("Suppe", 2, [("Kartoffeln", 500, "g", "Obst & Gemüse")])
+    pid = plan(client, rid)
+    lid = client.post("/api/shopping/recipes", json={"plan_id": pid}).json()["id"]
+    check(client, "Kartoffeln")
+
+    assert client.put(f"/api/shopping/recipes/{lid}", json={"servings": 1}).status_code == 200
+    shopping = client.get("/api/shopping").json()
+    assert shopping["recipes"][0]["servings"] == 1
+    assert [(i["amount"], i["checked"]) for i in shopping["items"]] == [(250, 1)]  # less needed: stays checked
+
+    client.put(f"/api/shopping/recipes/{lid}", json={"servings": 4})
+    assert items(client) == {"Kartoffeln": (1000, "g", 0)}  # more needed: unchecked
+    assert client.get("/api/plan", params={"start": TODAY.isoformat()}).json()[0]["servings"] == 2  # plan unchanged
+
+
+def test_list_servings_validation(client):
+    r = client.put("/api/shopping/recipes/1", json={"servings": 0})
+    assert r.status_code == 422 and "Portionen" in r.json()["detail"]
+    r = client.put("/api/shopping/recipes/999", json={"servings": 2})
+    assert r.status_code == 404 and r.json()["detail"] == "Rezept ist nicht auf der Einkaufsliste"
+
+
+def test_shopping_items_carry_ingredient_notes(client):
+    rid = client.post("/api/recipes", json={"title": "Nudeln", "servings": 2, "collection": "Unsortiert", "steps": ["Kochen"],
+                                            "ingredients": [{"name": "Schmelzkäse", "amount": 100, "unit": "g", "note": "light"}]}).json()["id"]
+    client.post("/api/shopping/recipes", json={"recipe_id": rid})
+    assert [(i["name"], i["note"]) for i in client.get("/api/shopping").json()["items"]] == [("Schmelzkäse", "light")]
