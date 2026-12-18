@@ -28,7 +28,6 @@ Roughly by priority.
 ## Recipes
 
 - A recipe belongs to exactly one collection.
-- Unknown servings silently default to 2 on import; fixable in the editor, but not flagged in the UI.
 
 ## Shopping list
 

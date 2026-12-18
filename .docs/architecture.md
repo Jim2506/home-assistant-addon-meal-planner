@@ -32,7 +32,7 @@ One container, one process. The add-on is reachable only through HA ingress (no 
 
 | Table | Columns | Notes |
 |---|---|---|
-| `recipes` | `id, title, servings, collection, source_url, thumbnail, ingredients, steps, rating` | `ingredients`/`steps` are JSON text. `collection` is the canonical collection name. `thumbnail` is a relative path `thumbs/<id>.jpg` or NULL. Unknown servings default to 2. `rating` 1–5 or NULL ([0017](decisions/0017-recipe-rating.md)). |
+| `recipes` | `id, title, servings, collection, source_url, thumbnail, ingredients, steps, rating, servings_guessed` | `ingredients`/`steps` are JSON text. `servings_guessed=1`: the import found no servings and assumed 2; cleared by saving in the editor. `collection` is the canonical collection name. `thumbnail` is a relative path `thumbs/<id>.jpg` or NULL. Unknown servings default to 2. `rating` 1–5 or NULL ([0017](decisions/0017-recipe-rating.md)). |
 | `collections` | `id, name` | Registry of collection names, `UNIQUE COLLATE NOCASE`; "Unsortiert" always exists ([0011](decisions/0011-collections.md)). |
 | `plan` | `id, day, recipe_id, servings` | `day` is ISO `YYYY-MM-DD`. Deleted with its recipe. |
 | `shopping_recipes` | `id, plan_id, recipe_id, servings` | Recipes on the shopping list. `plan_id` UNIQUE, NULL when added from the collections. Deleted with its plan entry or recipe. |

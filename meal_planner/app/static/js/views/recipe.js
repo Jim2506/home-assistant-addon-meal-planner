@@ -22,6 +22,8 @@ async function showRecipe(id, servings) {
     <h3 tabindex="-1" autofocus>${r.title}</h3>
     <div class="chips">
       <span class="chip">${icon('people')}${servings || r.servings} Portionen</span>
+      ${r.servings_guessed && !servings ? html`<button class="chip warn" data-act="editRecipe" data-id="${r.id}"
+        title="Das Rezept nennt keine Portionen; angenommen sind ${r.servings}. Im Editor prüfen.">Portionen geschätzt</button>` : ''}
       <span class="chip">${icon('folder')}${r.collection}</span>
       ${source}
     </div>
@@ -178,7 +180,8 @@ async function editRecipe(id) {
     </div>
     <label>Titel<input id="et" value="${v.title}"></label>
     <div class="two">
-      <label>Portionen<input id="es" type="number" min="1" max="100" value="${v.servings}"></label>
+      <label>Portionen<input id="es" type="number" min="1" max="100" value="${v.servings}">${v.servings_guessed
+        ? html`<span class="hint">Nicht im Rezept angegeben, bitte prüfen.</span>` : ''}</label>
       <label>Sammlung${collectionPicker('ec', collections.map((c) => c.name), v.collection)}</label>
     </div>
     <label>Quelle (Link, optional)<input id="eu" type="url" value="${v.source_url}"></label>

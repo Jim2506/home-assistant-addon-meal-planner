@@ -74,7 +74,7 @@ Ist nur eine Zutat angehakt, wird sie umbenannt. Die Änderung gilt für alle Re
 
 - **Neu:** im Dialog **+ Rezept hinzufügen** auf **Manuell eingeben** tippen.
 - **Foto:** Rezept öffnen → Stift (**Bearbeiten**) → **Foto wählen** (Kamera oder Galerie) und **Speichern**. Ersetzt auch das importierte Bild; **Entfernen** löscht es.
-- **Korrigieren:** Rezept öffnen → Stift (**Bearbeiten**). So lassen sich auch Fehler beim Import beheben, z. B. falsche Mengen, Einheiten, Kategorien oder Portionen.
+- **Korrigieren:** Rezept öffnen → Stift (**Bearbeiten**). Nennt ein importiertes Rezept keine Portionen, nimmt der Essensplaner 2 an und zeigt **Portionen geschätzt**, bis das Rezept einmal im Editor gespeichert wurde. So lassen sich auch Fehler beim Import beheben, z. B. falsche Mengen, Einheiten, Kategorien oder Portionen.
 
 Je Zutat gibt es Menge, Einheit, Name, Kategorie und einen optionalen Hinweis. Mengen dürfen mit Komma oder als Bruch eingegeben werden (`1,5` oder `1/2`). Die Zubereitung steht in einem Textfeld, ein Schritt pro Zeile. Ist ein bearbeitetes Rezept auf der Einkaufsliste, wird die Liste automatisch angepasst.
 
