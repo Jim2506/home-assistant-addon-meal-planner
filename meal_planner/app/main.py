@@ -40,6 +40,7 @@ mimetypes.add_type("text/css", ".css")
 BASE = os.environ.get("MEAL_PLANNER_DATA") or ("/data" if os.path.isdir("/data") else ".")
 DB = f"{BASE}/meal_planner.db"
 THUMBS = f"{BASE}/thumbs"
+DEFAULT_SERVINGS = 2  # assumed when an imported recipe doesn't say
 STATIC = os.path.join(os.path.dirname(__file__), "static")
 os.makedirs(THUMBS, exist_ok=True)
 
@@ -117,7 +118,9 @@ def init_db():
             run(c, stmt)
         ensure_column(c, "shopping", "cleared", "cleared INTEGER DEFAULT 0")
         ensure_column(c, "recipes", "rating", "rating INTEGER")  # 1-5 stars, NULL = not rated
-        ensure_column(c, "shopping", "note", "note TEXT")  # notes of the recipes' ingredients, e.g. "light"
+        ensure_column(c, "shopping", "note", "note TEXT")
+        # 1: the import found no servings and assumed 2; cleared when the recipe is saved in the editor.
+        ensure_column(c, "recipes", "servings_guessed", "servings_guessed INTEGER DEFAULT 0")  # notes of the recipes' ingredients, e.g. "light"
         # Register the default and every collection name already used by recipes (oldest first).
         run(c, "INSERT OR IGNORE INTO collections(name) VALUES(?)", DEFAULT_COLLECTION)
         run(c, "INSERT OR IGNORE INTO collections(name) SELECT collection FROM recipes "
@@ -357,7 +360,7 @@ def create_recipe(b: RecipeIn):
 @app.put("/api/recipes/{rid}")
 def update_recipe(rid: int, b: RecipeIn):
     with tx() as c:
-        cur = c.execute("UPDATE recipes SET title=?,servings=?,collection=?,source_url=?,ingredients=?,steps=? WHERE id=?",
+        cur = c.execute("UPDATE recipes SET title=?,servings=?,collection=?,source_url=?,ingredients=?,steps=?,servings_guessed=0 WHERE id=?",
                         (*recipe_values(b, ensure_collection(c, b.collection)), rid))
         if not cur.rowcount:
             raise HTTPException(404, "Rezept nicht gefunden")
@@ -389,9 +392,10 @@ def import_and_store(url, caption=None, collection=DEFAULT_COLLECTION):
         raise RecipeImportError(str(e)) from e
     with tx() as c:
         rid = run(
-            c, "INSERT INTO recipes(title,servings,collection,source_url,ingredients,steps) VALUES(?,?,?,?,?,?)",
-            r["title"], r["servings"] or 2, ensure_collection(c, collection), url,
+            c, "INSERT INTO recipes(title,servings,collection,source_url,ingredients,steps,servings_guessed) VALUES(?,?,?,?,?,?,?)",
+            r["title"], r["servings"] or DEFAULT_SERVINGS, ensure_collection(c, collection), url,
             json.dumps(r["ingredients"], ensure_ascii=False), json.dumps(r["steps"], ensure_ascii=False),
+            int(not r["servings"]),
         )
     if r.get("thumbnail"):  # Instagram image URLs expire, so store a local copy
         try:

@@ -197,6 +197,9 @@ label.row { cursor: pointer; }
 a.chip, button.chip { color: var(--primary-color); }
 button.chip { margin-top: 6px; }
 .chip.on { background: var(--tint); border-color: transparent; color: var(--primary-color); }
+.chip.warn { color: var(--warning-color); border-color: color-mix(in srgb, var(--warning-color) 50%, transparent); padding-left: 12px; }
+button.chip.warn { margin-top: 0; }
+dialog label .hint { display: block; margin-top: -2px; color: var(--warning-color); font-size: 12px; }
 .sortbar { display: flex; gap: 8px; margin: 0 16px 4px; flex-wrap: wrap; }
 .sortbar button.chip { margin-top: 0; }
 .chip.select { position: relative; color: var(--primary-text-color); }

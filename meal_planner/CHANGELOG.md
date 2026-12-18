@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.0
+
+- Imported recipes that don't state their servings are marked "Portionen geschätzt" until you check them in the editor.
+
 ## 0.14.0
 
 - Sort a collection by newest, A–Z, best rated, last cooked or "Lange nicht gekocht", and filter to recipes with 4 or 5 stars. The choice is remembered on the device.

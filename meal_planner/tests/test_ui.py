@@ -663,3 +663,17 @@ def test_sort_and_filter_a_collection(open_page, client):
     pg.locator(".tile", has_text="Mittag").click()
     expect(pg.locator(".sortbar select")).to_have_value("cooked")
     expect(titles).to_have_count(1)
+
+
+def test_guessed_servings_are_flagged_until_checked(open_page, client):
+    rid = seed_recipe(client, "Linsensuppe", collection="Mittag")
+    main.q("UPDATE recipes SET servings_guessed=1 WHERE id=?", rid)  # as after an import without servings
+    pg = open_page()
+    pg.locator(".tile", has_text="Mittag").click()
+    pg.locator(".card").click()
+    pg.click("dialog >> text=Portionen geschätzt")  # opens the editor
+    expect(pg.locator("dialog .hint")).to_have_text("Nicht im Rezept angegeben, bitte prüfen.")
+    pg.fill("#es", "4")
+    pg.click("dialog >> text=Speichern")
+    expect(pg.locator("dialog .chips")).to_contain_text("4 Portionen")
+    expect(pg.locator("dialog .chip.warn")).to_have_count(0)

@@ -43,6 +43,19 @@ def test_import_stores_recipe_with_default_servings(client, monkeypatch):
     assert r.status_code == 200
     rec = client.get(f"/api/recipes/{r.json()['id']}").json()
     assert (rec["title"], rec["servings"], rec["collection"], len(rec["ingredients"])) == ("Suppe", 2, "Mittag", 3)
+    assert rec["servings_guessed"] == 1  # the text didn't say
+
+
+def test_guessed_servings_flag(client, monkeypatch):
+    monkeypatch.setattr(importer, "import_one", lambda *a, **k: {**FAKE_RECIPE, "servings": 4})
+    rid = client.post("/api/recipes/import", json={"caption": "Text"}).json()["id"]
+    assert client.get(f"/api/recipes/{rid}").json()["servings_guessed"] == 0
+
+    monkeypatch.setattr(importer, "import_one", lambda *a, **k: dict(FAKE_RECIPE))
+    rid = client.post("/api/recipes/import", json={"caption": "Text"}).json()["id"]
+    rec = client.get(f"/api/recipes/{rid}").json()
+    client.put(f"/api/recipes/{rid}", json={k: rec[k] for k in ("title", "servings", "collection", "ingredients", "steps")})
+    assert client.get(f"/api/recipes/{rid}").json()["servings_guessed"] == 0  # checked in the editor
 
 
 def test_import_needs_url_or_caption(client):
