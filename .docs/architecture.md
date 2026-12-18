@@ -64,6 +64,7 @@ All under the ingress root; JSON in/out; error `detail` strings are German (show
 | PUT | `api/collections/{id}` | `{name}`: rename, recipes follow |
 | DELETE | `api/collections/{id}` | Delete; recipes move to "Unsortiert" → `{moved}` |
 | GET | `api/ingredients` | `[{name, recipes, category}]`: ingredient names over all recipes, case ignored |
+| GET | `api/ingredients/suggestions` | Groups `{names, target}` of probably identical names (`app/similar.py`, [0023](decisions/0023-ingredient-suggestions.md)) |
 | POST | `api/ingredients/merge` | `{names, target}`: rename these ingredients in all recipes, list rebuilt → `{recipes}` ([0016](decisions/0016-merge-ingredients.md)) |
 | GET | `api/plan?start=YYYY-MM-DD&days=7` | Plan entries in range, joined with title/thumbnail; `list_id` set if on the shopping list |
 | POST | `api/plan` | `{day, recipe_id, servings?}` |

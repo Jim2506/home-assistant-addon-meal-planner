@@ -668,3 +668,10 @@ def test_recipes_carry_last_cooked_day(client, make_recipe):
     plan(client, cake, TODAY + timedelta(days=1))
     last = {r["title"]: r["last_cooked"] for r in client.get("/api/recipes").json()}
     assert last == {"Suppe": (TODAY - timedelta(days=3)).isoformat(), "Salat": TODAY.isoformat(), "Kuchen": None}
+
+
+def test_ingredient_suggestions(client, make_recipe):
+    make_recipe("A", 2, [("Zwiebel", 1, "Stk.", "Obst & Gemüse"), ("Salz", None, None, "Gewürze, Öle & Soßen")])
+    make_recipe("B", 2, [("Zwiebeln", 2, "Stk.", "Obst & Gemüse"), ("zwiebel", 1, "Stk.", "Obst & Gemüse")])
+    make_recipe("C", 2, [("Zwiebel", 1, "Stk.", "Obst & Gemüse")])
+    assert client.get("/api/ingredients/suggestions").json() == [{"names": ["Zwiebel", "Zwiebeln"], "target": "Zwiebel"}]

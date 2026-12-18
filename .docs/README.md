@@ -25,6 +25,7 @@
   - [0020: Screen redesign: bottom sheets, in-app confirmations, undo](decisions/0020-screen-redesign.md)
   - [0021: Keep yt-dlp current at runtime](decisions/0021-ytdlp-self-update.md)
   - [0022: Two-way sync with a Home Assistant to-do list](decisions/0022-todo-sync.md)
+  - [0023: Suggest probably identical ingredient names](decisions/0023-ingredient-suggestions.md)
 
 ## Origin
 
