@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.11.0
+
+- Shopping list: change the servings to buy for each recipe with − and + under "Für N Rezepte"; amounts are recalculated (the planner keeps its servings).
+- Shopping list: notes from the recipes appear under the item, e.g. "light" under Schmelzkäse, so the right product ends up in the cart.
+
 ## 0.10.0
 
 - Instagram imports keep working when Instagram changes: the add-on updates its Instagram download tool (yt-dlp) at start and once a day. New option `update_ytdlp` (on by default) to switch this off.

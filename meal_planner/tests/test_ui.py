@@ -249,7 +249,7 @@ def test_plan_cart_toggle_and_shopping_list(open_page, client):
     expect(row(pg, "Kaffee")).to_have_count(1)
 
     pg.locator("details summary").click()
-    pg.locator("details button").click()
+    pg.locator("details [data-act=unlistRecipe]").click()
     expect(pg.locator("details")).to_have_count(0)
     expect(pg.locator("label.row span:not(.q)")).to_have_text(["Kaffee"])
 
@@ -283,6 +283,26 @@ def test_week_navigation_back_to_this_week(open_page):
     expect(pg.locator(".day.today")).to_have_count(0)
     pg.click("text=Zu dieser Woche")
     expect(pg.locator(".day.today")).to_have_count(1)
+
+
+def test_change_servings_on_list_and_see_notes(open_page, client):
+    seed_recipe(client, "Nudeln", ingredients=[
+        {"name": "Schmelzkäse", "amount": 100, "unit": "g", "note": "light", "category": "Milch, Käse & Eier"}])
+    rid = client.get("/api/recipes").json()[0]["id"]
+    client.post("/api/shopping/recipes", json={"recipe_id": rid})
+    pg = open_page()
+    pg.click("nav >> text=Einkaufsliste")
+    expect(row(pg, "Schmelzkäse").locator(".note")).to_have_text("light")
+    expect(row(pg, "Schmelzkäse").locator(".q")).to_have_text("100 g")
+    pg.locator("details summary").click()
+    pg.click("[aria-label='Mehr Portionen']")
+    expect(pg.locator(".stepper b")).to_have_text("3")
+    expect(row(pg, "Schmelzkäse").locator(".q")).to_have_text("150 g")
+    pg.click("[aria-label='Weniger Portionen']")
+    pg.click("[aria-label='Weniger Portionen']")
+    expect(pg.locator(".stepper b")).to_have_text("1")
+    expect(pg.locator("[aria-label='Weniger Portionen']")).to_be_disabled()
+    expect(row(pg, "Schmelzkäse").locator(".q")).to_have_text("50 g")
 
 
 def test_same_name_different_units_is_one_row(open_page, client):
@@ -344,7 +364,7 @@ def test_offline_changes_are_queued_and_synced(open_page, client):
     expect(a.locator("#app h2")).to_have_text("Keine Verbindung")
     a.click("nav >> text=Einkaufsliste")
     a.locator("details summary").click()
-    a.locator("details button").click()
+    a.locator("details [data-act=unlistRecipe]").click()
     expect(a.locator("#toast")).to_have_text("Dafür ist eine Verbindung zu Home Assistant nötig.")
     a.close()  # closed while offline: the queue must survive
 
