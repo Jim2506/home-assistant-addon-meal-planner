@@ -1,0 +1,288 @@
+"""Sync with an HA to-do list (decision 0022): merge rules, HA calls, and full rounds against the DB."""
+import asyncio
+import itertools
+
+import pytest
+
+from app import main, todo_sync
+from app.todo_sync import COMPLETED, NEEDS_ACTION, fmt, our_items, plan_sync, their_items
+
+
+def ours(**items):
+    """name=checked -> our_items()-shaped dict without description."""
+    return {k.lower(): {"name": k, "description": "", "checked": v} for k, v in items.items()}
+
+
+def theirs(**items):
+    return {k.lower(): {"uid": f"u-{k}", "name": k, "description": "", "checked": v} for k, v in items.items()}
+
+
+# --- Merge rules -------------------------------------------------------------------------------
+
+def test_first_sync_adds_our_open_items_and_takes_new_ones_from_ha():
+    ha_ops, our_ops, last = plan_sync(ours(Milch=False, Brot=True), theirs(Eier=False, Alt=True), {})
+    assert ha_ops == [("add", "Milch", "")]  # done items aren't pushed
+    assert our_ops == [("add", "Eier")]  # completed HA items that were never ours stay alone
+    assert last == {"brot": True, "eier": False, "milch": False}
+
+
+def test_check_in_ha_checks_here_and_the_other_way_round():
+    last = {"milch": False, "brot": False}
+    ha_ops, our_ops, new = plan_sync(ours(Milch=False, Brot=True), theirs(Milch=True, Brot=False), last)
+    assert our_ops == [("check", "milch", True)]
+    assert ha_ops == [("update", "u-Brot", {"status": COMPLETED})]
+    assert new == {"brot": True, "milch": True}
+
+
+def test_conflict_we_win():
+    ha_ops, our_ops, new = plan_sync(ours(Milch=False), theirs(Milch=True), {"milch": True})
+    assert our_ops == []
+    assert ha_ops == [("update", "u-Milch", {"status": NEEDS_ACTION})]
+    assert new == {"milch": False}
+
+
+def test_removed_here_is_removed_in_ha():
+    ha_ops, our_ops, new = plan_sync({}, theirs(Milch=True), {"milch": True})
+    assert ha_ops == [("remove", "u-Milch")] and our_ops == [] and new == {}
+
+
+def test_removed_in_ha_counts_as_done_here_and_is_not_added_again():
+    ha_ops, our_ops, new = plan_sync(ours(Milch=False), {}, {"milch": False})
+    assert our_ops == [("check", "milch", True)] and ha_ops == [] and new == {"milch": True}
+    # next round: done here, still gone in HA: nothing happens
+    assert plan_sync(ours(Milch=True), {}, new) == ([], [], {"milch": True})
+    # needed again here (a recipe needs more): back to HA
+    assert plan_sync(ours(Milch=False), {}, new) == ([("add", "Milch", "")], [], {"milch": False})
+
+
+def test_description_follows_our_quantity():
+    o = {"mehl": {"name": "Mehl", "description": "500 g", "checked": False}}
+    ha_ops, _, _ = plan_sync(o, theirs(Mehl=False), {"mehl": False})
+    assert ha_ops == [("update", "u-Mehl", {"description": "500 g"})]
+
+
+def test_nothing_to_do_when_in_sync():
+    assert plan_sync(ours(Milch=False), theirs(Milch=False), {"milch": False}) == ([], [], {"milch": False})
+
+
+# --- Shaping both sides -----------------------------------------------------------------------
+
+@pytest.mark.parametrize("amount, unit, text", [(None, None, "n.B."), (1500, "g", "1,5 kg"), (2, "EL", "2 EL"),
+                                                (0.5, None, "0,5"), (250, "ml", "250 ml"), (1000, "ml", "1 l")])
+def test_fmt_matches_frontend(amount, unit, text):
+    assert fmt(amount, unit) == text
+
+
+def test_our_items_group_by_name_with_quantity_and_notes():
+    row = lambda name, amount, unit, note=None, checked=0, manual=0: dict(
+        name=name, amount=amount, unit=unit, note=note, checked=checked, manual=manual)
+    items = our_items([row("Butter", 50, "g", "weich"), row("butter", 2, "EL", checked=1),
+                       row("Kaffee", None, None, manual=1), row("Salz", None, None)])
+    assert items == {
+        "butter": {"name": "Butter", "description": "50 g + 2 EL · weich", "checked": False},
+        "kaffee": {"name": "Kaffee", "description": "", "checked": False},
+        "salz": {"name": "Salz", "description": "n.B.", "checked": False},
+    }
+
+
+def test_their_items_ignore_duplicates_and_empty_names():
+    items = their_items([{"uid": "1", "summary": "Milch", "status": "completed"},
+                         {"uid": "2", "summary": " milch", "status": "needs_action"},
+                         {"uid": "3", "summary": "  ", "status": "needs_action"}])
+    assert items == {"milch": {"uid": "1", "name": "Milch", "description": "", "checked": True}}
+
+
+# --- HA REST calls ------------------------------------------------------------------------------
+
+class FakeResponse:
+    def __init__(self, status, data):
+        self.status_code, self.data, self.text = status, data, str(data)
+
+    def json(self):
+        return self.data
+
+
+class FakeSession:
+    def __init__(self, status=200, data=None):
+        self.headers, self.calls, self.status, self.data = {}, [], status, data or {}
+
+    def post(self, url, json, timeout):
+        self.calls.append((url, json))
+        return FakeResponse(self.status, self.data)
+
+
+def test_ha_calls():
+    session = FakeSession(data={"service_response": {"todo.einkauf": {"items": [{"uid": "1", "summary": "Milch"}]}}})
+    ha = todo_sync.HaTodo("tok", "todo.einkauf", session=session)
+    assert ha.items() == [{"uid": "1", "summary": "Milch"}]
+    ha.apply(("add", "Mehl", "500 g"))
+    ha.apply(("add", "Salz", ""))
+    ha.apply(("update", "1", {"status": COMPLETED}))
+    ha.apply(("remove", "1"))
+    assert session.headers["Authorization"] == "Bearer tok"
+    base = "http://supervisor/core/api/services/todo/"
+    assert session.calls == [
+        (base + "get_items?return_response", {"entity_id": "todo.einkauf"}),
+        (base + "add_item", {"entity_id": "todo.einkauf", "item": "Mehl", "description": "500 g"}),
+        (base + "add_item", {"entity_id": "todo.einkauf", "item": "Salz"}),
+        (base + "update_item", {"entity_id": "todo.einkauf", "item": "1", "status": "completed"}),
+        (base + "remove_item", {"entity_id": "todo.einkauf", "item": ["1"]}),
+    ]
+
+
+def test_ha_error_is_raised():
+    ha = todo_sync.HaTodo("tok", "todo.fehlt", session=FakeSession(400, {"message": "not found"}))
+    with pytest.raises(RuntimeError, match="todo.get_items: HTTP 400"):
+        ha.items()
+
+
+# --- Full rounds: real DB, fake HA list --------------------------------------------------------
+
+class FakeHa:
+    entity = "todo.einkauf"
+
+    def __init__(self):
+        self.list, self.uids = [], (str(i) for i in itertools.count(1))
+
+    def items(self):
+        return [dict(i) for i in self.list]
+
+    def apply(self, op):
+        if op[0] == "add":
+            self.list.append({"uid": next(self.uids), "summary": op[1], "description": op[2], "status": NEEDS_ACTION})
+        elif op[0] == "update":
+            next(i for i in self.list if i["uid"] == op[1]).update(op[2])
+        else:
+            self.list = [i for i in self.list if i["uid"] != op[1]]
+
+    def add(self, name):  # a user adds in HA
+        self.apply(("add", name, ""))
+
+    def set(self, name, status):
+        next(i for i in self.list if i["summary"] == name)["status"] = status
+
+    def view(self):
+        return {i["summary"]: (i["status"] == COMPLETED, i["description"]) for i in self.list}
+
+
+def view(client):
+    return {i["name"]: bool(i["checked"]) for i in client.get("/api/shopping").json()["items"]}
+
+
+def test_full_rounds(client, make_recipe):
+    ha = FakeHa()
+    sync = todo_sync.TodoSync(ha, main.TodoStore)
+    rid = make_recipe("Suppe", 2, [("Kartoffeln", 500, "g", "Obst & Gemüse"), ("Äpfel", 2, "Stk.", "Obst & Gemüse")])
+    client.post("/api/shopping/recipes", json={"recipe_id": rid})
+    client.post("/api/shopping", json={"name": "Kaffee"})
+
+    sync.sync_once()
+    assert ha.view() == {"Kaffee": (False, ""), "Kartoffeln": (False, "500 g"), "Äpfel": (False, "2 Stk.")}
+
+    ha.set("Äpfel", COMPLETED)  # checked in HA (non-ASCII name)
+    ha.add("Milch")  # via Assist
+    sync.sync_once()
+    assert view(client) == {"Kaffee": False, "Kartoffeln": False, "Milch": False, "Äpfel": True}
+
+    client.post("/api/shopping/check", json={"name": "Kaffee", "unit": None, "checked": True})
+    sync.sync_once()
+    assert ha.view()["Kaffee"] == (True, "")
+
+    client.delete("/api/shopping/checked")  # clear done items here: gone in HA too
+    sync.sync_once()
+    assert sorted(ha.view()) == ["Kartoffeln", "Milch"]
+
+    ha.list = [i for i in ha.list if i["summary"] != "Milch"]  # removed in HA: done here
+    sync.sync_once()
+    assert view(client)["Milch"] is True
+    sync.sync_once()
+    assert sorted(ha.view()) == ["Kartoffeln"]  # stable, not re-added
+
+
+def test_failed_round_does_not_duplicate_items_from_ha(client):
+    ha = FakeHa()
+    ha.add("Milch")
+
+    class Failing(FakeHa):
+        def apply(self, op):
+            raise RuntimeError("HA down")
+
+    failing = Failing()
+    failing.list = ha.list
+    client.post("/api/shopping", json={"name": "Kaffee"})  # makes an HA op that fails
+    with pytest.raises(RuntimeError):
+        todo_sync.TodoSync(failing, main.TodoStore).sync_once()
+    todo_sync.TodoSync(ha, main.TodoStore).sync_once()
+    assert [i["name"] for i in client.get("/api/shopping").json()["items"]].count("Milch") == 1
+
+
+def test_run_logs_failure_once_and_syncs_on_change(caplog):
+    calls = []
+
+    class Ha:
+        entity = "todo.x"
+
+        def items(self):
+            calls.append(1)
+            if len(calls) <= 2:
+                raise RuntimeError("entity not found")
+            return []
+
+    class Store:
+        read = staticmethod(lambda: [])
+        last = staticmethod(lambda: {})
+        save_last = staticmethod(lambda m: None)
+
+    async def scenario():
+        sync = todo_sync.TodoSync(Ha(), Store, interval=0.01)
+        task = asyncio.create_task(sync.run())
+        while len(calls) < 3:
+            await asyncio.sleep(0.005)
+        sync.interval = 60
+        n = len(calls)
+        await asyncio.sleep(0.02)
+        sync.changed()  # a change in the app wakes it at once
+        while len(calls) == n:
+            await asyncio.sleep(0.005)
+        task.cancel()
+
+    caplog.set_level("INFO", "meal_planner.todo_sync")
+    asyncio.run(scenario())
+    messages = [r.getMessage() for r in caplog.records]
+    assert messages == ["to-do sync with todo.x failed: entity not found", "to-do sync: working again"]
+
+
+def test_api_changes_wake_the_sync(client, monkeypatch):
+    woken = []
+    monkeypatch.setattr(main, "todo", type("T", (), {"changed": lambda self: woken.append(1)})())
+    client.get("/api/shopping")
+    client.post("/api/shopping", json={"name": "Kaffee"})
+    client.post("/api/shopping", json={"name": " "})  # rejected: no sync
+    assert woken == [1]
+
+
+def test_sync_starts_only_with_todo_entity(monkeypatch):
+    from fastapi.testclient import TestClient
+    started = []
+
+    class FakeListener:
+        def __init__(self, *args):
+            pass
+
+        def run(self):
+            return asyncio.sleep(3600)
+
+    def fake_run(self):
+        started.append(self.ha.entity)
+        return asyncio.sleep(3600)
+
+    monkeypatch.setattr(main.share, "ShareListener", FakeListener)
+    monkeypatch.setattr(todo_sync.TodoSync, "run", fake_run)
+    monkeypatch.setenv("SUPERVISOR_TOKEN", "tok")
+    for opts in ({"update_ytdlp": False}, {"update_ytdlp": False, "todo_entity": "  "},
+                 {"update_ytdlp": False, "todo_entity": "todo.einkauf"}):
+        monkeypatch.setattr(main, "OPTS", opts)
+        with TestClient(main.app):
+            pass
+    assert started == ["todo.einkauf"]
+    assert main.todo is None  # reset when the app stops

@@ -23,3 +23,10 @@ configuration:
       Aktualisiert das Werkzeug für den Instagram-Abruf (yt-dlp) beim Start und
       einmal am Tag. Instagram ändert sich oft; ohne Aktualisierung können
       Importe bis zur nächsten Add-on-Version fehlschlagen.
+  todo_entity:
+    name: To-do-Liste in Home Assistant
+    description: >-
+      Optional. Entität einer To-do-Liste, z. B. todo.einkaufsliste. Die
+      Einkaufsliste wird mit ihr abgeglichen: Artikel erscheinen in Home
+      Assistant (App, Dashboard, Assist), Abhaken und Hinzufügen wirken in
+      beide Richtungen. Am besten eine eigene, leere Liste verwenden.

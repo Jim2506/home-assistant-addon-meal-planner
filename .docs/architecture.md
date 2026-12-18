@@ -25,6 +25,7 @@ One container, one process. The add-on is reachable only through HA ingress (no 
 | Instagram login | `instagram_sessionid` option, `map: [share:ro]` | Optional session ID, written to `/data/instagram_session.txt` per import; alternatively an `instagram_cookies` path, typically under `/share` ([0013](decisions/0013-instagram-login.md)). |
 | Share import | `homeassistant_api: true`, `app/share.py` | Subscribes to `mobile_app.share` via `ws://supervisor/core/websocket` (only when `SUPERVISOR_TOKEN` is set), imports shared links, reports via `persistent_notification` ([0018](decisions/0018-share-import.md)). |
 | yt-dlp updates | `update_ytdlp` option, `app/updater.py` | Inside HA: `pip install --upgrade yt-dlp` 30 s after start and daily, logged to the add-on log ([0021](decisions/0021-ytdlp-self-update.md)). |
+| To-do sync | `todo_entity` option, `app/todo_sync.py` | Inside HA: two-way sync of the shopping list with an HA to-do list via `todo.*` services over REST, every 15 s and after each change ([0022](decisions/0022-todo-sync.md)). |
 | Option labels | `translations/de.yaml` | German. |
 
 ## Data model (SQLite)
@@ -36,6 +37,7 @@ One container, one process. The add-on is reachable only through HA ingress (no 
 | `plan` | `id, day, recipe_id, servings` | `day` is ISO `YYYY-MM-DD`. Deleted with its recipe. |
 | `shopping_recipes` | `id, plan_id, recipe_id, servings` | Recipes on the shopping list. `plan_id` UNIQUE, NULL when added from the collections. Deleted with its plan entry or recipe. |
 | `shopping` | `id, name, amount, unit, category, note, checked, manual, cleared` | `manual=1`: added by hand, never touched by rebuilds. `manual=0`: derived from `shopping_recipes`. `cleared=1`: derived item hidden via "clear checked". `note`: the recipes' ingredient notes, distinct, comma-separated (shows variants like "light"). |
+| `todo_sync` | `name, checked` | HA to-do sync: state per lowercased item name as of the last sync, for the three-way merge ([0022](decisions/0022-todo-sync.md)). |
 
 Ingredient JSON (from the LLM tool schema): `{name, amount|null, unit|null, note|null, category}`. Units are limited to `g kg ml l EL TL Stk. Prise Bund Dose Packung`; categories to `importer.CATEGORIES`.
 

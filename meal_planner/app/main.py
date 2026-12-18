@@ -27,7 +27,7 @@ if OPTS.get("anthropic_api_key"):
     os.environ["ANTHROPIC_API_KEY"] = OPTS["anthropic_api_key"]
 if OPTS.get("model"):
     os.environ["ANTHROPIC_MODEL"] = OPTS["model"]
-from app import importer, share, updater  # noqa: E402
+from app import importer, share, todo_sync, updater  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
@@ -99,6 +99,8 @@ SCHEMA = (
     # Registry of collection names (decision 0011); recipes.collection holds the name.
     "CREATE TABLE IF NOT EXISTS collections(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE)",
     "CREATE TABLE IF NOT EXISTS shopping(id INTEGER PRIMARY KEY, name TEXT, amount REAL, unit TEXT, category TEXT, checked INTEGER DEFAULT 0, manual INTEGER DEFAULT 0, cleared INTEGER DEFAULT 0)",
+    # HA to-do sync: state per item name (lowercased) as of the last sync (decision 0022).
+    "CREATE TABLE IF NOT EXISTS todo_sync(name TEXT PRIMARY KEY, checked INTEGER NOT NULL)",
 )
 
 
@@ -223,17 +225,60 @@ class CheckByKeyIn(BaseModel):
     checked: bool
 
 
+class TodoStore:
+    """The shopping list as todo_sync.TodoSync sees it. Names are compared lowercased in Python:
+    SQLite's lower() only knows ASCII ("Äpfel")."""
+
+    @staticmethod
+    def read():
+        return q("SELECT name,amount,unit,note,checked,manual FROM shopping WHERE cleared=0")
+
+    @staticmethod
+    def check(lname, checked):
+        with tx() as c:
+            for r in run(c, "SELECT id,name FROM shopping WHERE cleared=0"):
+                if r["name"].strip().lower() == lname:
+                    run(c, "UPDATE shopping SET checked=? WHERE id=?", int(checked), r["id"])
+
+    @staticmethod
+    def add(name):
+        """Manual item from HA; skipped if the name is already on the list (a retried sync)."""
+        with tx() as c:
+            if any(r["name"].strip().lower() == name.strip().lower() for r in run(c, "SELECT name FROM shopping WHERE cleared=0")):
+                return
+            run(c, "INSERT INTO shopping(name,category,manual) VALUES(?,?,1)", name.strip(), "Sonstiges")
+
+    @staticmethod
+    def last():
+        return {r["name"]: bool(r["checked"]) for r in q("SELECT name,checked FROM todo_sync")}
+
+    @staticmethod
+    def save_last(mapping):
+        with tx() as c:
+            run(c, "DELETE FROM todo_sync")
+            for name, checked in mapping.items():
+                run(c, "INSERT INTO todo_sync(name,checked) VALUES(?,?)", name, int(checked))
+
+
+todo = None  # todo_sync.TodoSync while syncing with an HA to-do list
+
+
 @asynccontextmanager
 async def lifespan(_app):
     """Inside HA (Supervisor token present): import links shared to HA from the Companion app,
-    and keep yt-dlp current (unless switched off in the options)."""
+    keep yt-dlp current (unless switched off) and sync with an HA to-do list (if configured)."""
+    global todo
     tasks = []
     if token := os.environ.get("SUPERVISOR_TOKEN"):
         from websockets.asyncio.client import connect
         tasks.append(asyncio.create_task(share.ShareListener(token, import_and_store, connect).run()))
         if OPTS.get("update_ytdlp", True):
             tasks.append(asyncio.create_task(updater.keep_ytdlp_current()))
+        if entity := (OPTS.get("todo_entity") or "").strip():
+            todo = todo_sync.TodoSync(todo_sync.HaTodo(token, entity), TodoStore)
+            tasks.append(asyncio.create_task(todo.run()))
     yield
+    todo = None
     for t in tasks:
         t.cancel()
 
@@ -248,6 +293,8 @@ async def revalidate_static(request: Request, call_next):
     response = await call_next(request)
     if not request.url.path.startswith("/api/"):
         response.headers.setdefault("Cache-Control", "no-cache")
+    elif todo and request.method != "GET" and response.status_code < 400:
+        todo.changed()  # any change may touch the shopping list: sync it to HA now, not in 15 s
     return response
 
 # German labels for validation errors; FastAPI's default messages are English.

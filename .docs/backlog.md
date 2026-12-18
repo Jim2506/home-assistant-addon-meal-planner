@@ -11,7 +11,7 @@ From [decision 0006](decisions/0006-continue-custom-addon.md), in order:
 5. [x] **Collections grid** with "create collection"; recipe search: done, see [0011](decisions/0011-collections.md).
 6. [x] **Frontend restructure** into ES modules, no build step: done, see [0012](decisions/0012-frontend-modules.md).
 
-Later: HA to-do sync (Assist voice, widgets), automatic plan suggestions, sharing.
+Later: automatic plan suggestions, sharing. (HA to-do sync: done, see [0022](decisions/0022-todo-sync.md).)
 Out of scope: prices/offers, product images.
 
 ## Known limitations
