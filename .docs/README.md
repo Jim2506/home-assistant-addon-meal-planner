@@ -26,6 +26,7 @@
   - [0021: Keep yt-dlp current at runtime](decisions/0021-ytdlp-self-update.md)
   - [0022: Two-way sync with a Home Assistant to-do list](decisions/0022-todo-sync.md)
   - [0023: Suggest probably identical ingredient names](decisions/0023-ingredient-suggestions.md)
+  - [0024: Pin direct dependencies, except yt-dlp](decisions/0024-pinned-dependencies.md)
 
 ## Origin
 

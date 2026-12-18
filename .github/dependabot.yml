@@ -1,0 +1,16 @@
+# Weekly update pull requests; CI (tests.yml) runs the offline and browser tests on each.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /meal_planner
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: yt-dlp  # intentionally unpinned (decision 0024)
+    groups:
+      python:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
