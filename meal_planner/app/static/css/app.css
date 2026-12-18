@@ -197,6 +197,12 @@ label.row { cursor: pointer; }
 a.chip, button.chip { color: var(--primary-color); }
 button.chip { margin-top: 6px; }
 .chip.on { background: var(--tint); border-color: transparent; color: var(--primary-color); }
+.sortbar { display: flex; gap: 8px; margin: 0 16px 4px; flex-wrap: wrap; }
+.sortbar button.chip { margin-top: 0; }
+.chip.select { position: relative; color: var(--primary-text-color); }
+.chip.select select { appearance: none; -webkit-appearance: none; border: 0; background: none; margin: 0; padding: 0 4px 0 0; width: auto; font: inherit; color: inherit; }
+.chip.select select:focus { outline: none; }
+.chip.select:focus-within { outline: 2px solid var(--primary-color); }
 
 /* Shopping list */
 .off { display: flex; align-items: center; gap: 10px; margin: 8px 16px; padding: 10px 12px; border-radius: var(--radius); background: color-mix(in srgb, var(--warning-color) 18%, transparent); }

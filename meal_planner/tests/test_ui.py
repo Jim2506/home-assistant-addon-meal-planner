@@ -634,3 +634,32 @@ def test_own_photo_for_a_recipe(open_page, client):
     pg.click("dialog >> text=Speichern")
     expect(pg.locator(".hero .ph")).to_have_text("L")
     assert client.get(f"/api/recipes/{rid}").json()["thumbnail"] is None
+
+
+def test_sort_and_filter_a_collection(open_page, client):
+    ids = {t: seed_recipe(client, t, collection="Mittag") for t in ["Curry", "Auflauf", "Bowl"]}
+    client.put(f"/api/recipes/{ids['Curry']}/rating", json={"rating": 3})
+    client.put(f"/api/recipes/{ids['Bowl']}/rating", json={"rating": 5})
+    for title, days in [("Curry", 2), ("Auflauf", 20)]:
+        client.post("/api/plan", json={"day": (date.today() - timedelta(days=days)).isoformat(), "recipe_id": ids[title]})
+    pg = open_page()
+    pg.locator(".tile", has_text="Mittag").click()
+    titles = pg.locator(".card b")
+    expect(titles).to_have_text([re.compile("^Bowl"), re.compile("^Auflauf"), re.compile("^Curry")])  # newest first
+
+    pg.select_option(".sortbar select", "az")
+    expect(titles).to_have_text([re.compile("^Auflauf"), re.compile("^Bowl"), re.compile("^Curry")])
+    pg.select_option(".sortbar select", "rating")
+    expect(titles).to_have_text([re.compile("^Bowl"), re.compile("^Curry"), re.compile("^Auflauf")])
+    pg.select_option(".sortbar select", "long")
+    expect(titles).to_have_text([re.compile("^Auflauf"), re.compile("^Curry"), re.compile("^Bowl")])
+    expect(pg.locator(".card small")).to_have_text(["vor 3 Wochen gekocht", re.compile("vor 2 Tagen gekocht"), re.compile("noch nie gekocht")])
+    pg.select_option(".sortbar select", "cooked")
+    expect(titles).to_have_text([re.compile("^Curry"), re.compile("^Auflauf"), re.compile("^Bowl")])
+
+    pg.click("text=Ab 4 Sternen")
+    expect(titles).to_have_text([re.compile("^Bowl")])
+    pg.reload()  # remembered on this device
+    pg.locator(".tile", has_text="Mittag").click()
+    expect(pg.locator(".sortbar select")).to_have_value("cooked")
+    expect(titles).to_have_count(1)

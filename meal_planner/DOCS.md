@@ -56,6 +56,7 @@ Die App startet im Reiter **Sammlungen**. Er zeigt alle Sammlungen als Kacheln m
 - **Einplanen:** Rezept öffnen → **Einplanen**, Tag (heute bis in zwei Wochen) und Portionen wählen. **Zum Planer** springt danach in die passende Woche.
 - **Rezept verschieben:** Rezept öffnen → Stift (**Bearbeiten**) → Sammlung ändern.
 - **Rezept löschen:** Rezept öffnen → Stift (**Bearbeiten**) → **Rezept löschen**. Es verschwindet auch aus Planer und Einkaufsliste.
+- **Sortieren und filtern:** In einer Sammlung oben nach **Neueste zuerst**, **A–Z**, **Beste zuerst**, **Zuletzt gekocht** oder **Lange nicht gekocht** sortieren; **Ab 4 Sternen** zeigt nur die Lieblingsrezepte. „Gekocht“ heißt: an einem vergangenen Tag im Planer eingeplant. Die Auswahl bleibt auf dem Gerät gespeichert.
 - **Bewerten:** Rezept öffnen (aus den Sammlungen oder dem Planer) und 1 bis 5 Sterne antippen; nochmal auf denselben Stern tippen entfernt die Bewertung. Die Sterne stehen dann auch auf der Rezeptkarte.
 - **Suche:** Das Suchfeld oben durchsucht alle Rezepte nach Titel und Zutaten, z. B. „Linsen“ oder „Hähnchen“.
 

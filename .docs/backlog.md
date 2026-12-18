@@ -29,7 +29,6 @@ Roughly by priority.
 
 - A recipe belongs to exactly one collection.
 - Unknown servings silently default to 2 on import; fixable in the editor, but not flagged in the UI.
-- No sorting or filtering by rating (e.g. "Beste zuerst" in a collection).
 
 ## Shopping list
 
